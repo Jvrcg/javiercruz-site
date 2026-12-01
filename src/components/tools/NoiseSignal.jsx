@@ -38,18 +38,22 @@ function L({ href, children }) {
   return <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB' }}>{children}</a>;
 }
 
-function Accordion({ title, isOpen, onToggle, children }) {
+function Accordion({ title, teaser, isOpen, onToggle, children }) {
   return (
     <div style={{ border: '1px solid #e5e7eb', borderRadius: 6, overflow: 'hidden', marginTop: 12 }}>
       <button
         onClick={onToggle}
         aria-expanded={isOpen}
-        style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8f8f7', border: 'none', padding: '12px 16px', fontSize: 13, fontWeight: 600, color: '#1a1a19', cursor: 'pointer', textAlign: 'left' }}
+        style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, background: '#f8f8f7', border: 'none', padding: '12px 16px', fontSize: 13, fontWeight: 600, color: '#1a1a19', cursor: 'pointer', textAlign: 'left' }}
       >
-        <span>{title}</span>
+        <span>
+          <span style={{ display: 'block' }}>{title}</span>
+          {teaser && !isOpen && <span style={{ display: 'block', marginTop: 3, fontSize: 12, fontWeight: 400, fontStyle: 'italic', color: '#6b7280' }}>{teaser}</span>}
+        </span>
         <Chevron open={isOpen} />
       </button>
-      {isOpen && <div style={{ padding: '14px 16px', fontSize: 13, color: '#4b5563', lineHeight: 1.7 }}>{children}</div>}
+      {/* Always rendered so the text is in the page HTML for search engines; hidden when closed. */}
+      <div hidden={!isOpen} style={{ padding: '14px 16px', fontSize: 13, color: '#4b5563', lineHeight: 1.7 }}>{children}</div>
     </div>
   );
 }
@@ -402,7 +406,7 @@ export default function NoiseSignal() {
 
   return (
     <div>
-      <Accordion title="How to use this tool, step by step" isOpen={!!open.guide} onToggle={() => toggle('guide')}>
+      <Accordion title="How to use this tool, step by step" teaser="Upload a CSV or load the sample, lock your baseline, and get a verdict." isOpen={!!open.guide} onToggle={() => toggle('guide')}>
         <ol style={{ margin: 0, paddingLeft: 20, listStyleType: 'decimal' }}>
           <li style={{ marginBottom: 6 }}>Pick one metric to check, such as weekly demo requests or weekly MQLs (The tool looks at one metric at a time). Export it from your reporting tool or spreadsheet as a CSV with two columns: the date (YYYY-MM-DD) and the value.
             <ol type="a" style={{ margin: '6px 0 0', paddingLeft: 20, listStyleType: 'lower-alpha' }}>
@@ -483,7 +487,7 @@ export default function NoiseSignal() {
 
       {results}
 
-      <Accordion title="How this is calculated" isOpen={!!open.calc} onToggle={() => toggle('calc')}>
+      <Accordion title="How this is calculated" teaser="The formulas behind the noise band, from the average to the upper range limit." isOpen={!!open.calc} onToggle={() => toggle('calc')}>
         <p style={{ margin: 0 }}>
           1. Moving range: the absolute difference between each point and the one prior.<br />
           2. Limits lock to your selected baseline (first 20 points by default) to keep new data from skewing your results.<br />
@@ -496,7 +500,7 @@ export default function NoiseSignal() {
         </Sources>
       </Accordion>
 
-      <Accordion title="How to read the signals & terminology" isOpen={!!open.signals} onToggle={() => toggle('signals')}>
+      <Accordion title="How to read the signals & terminology" teaser="What each marker on the chart means and what to do when you see one." isOpen={!!open.signals} onToggle={() => toggle('signals')}>
         <p style={{ ...S.sec, marginTop: 0 }}>How to read the signals</p>
         <p style={{ fontSize: 12, color: '#6b7280', margin: '0 0 8px' }}>Flagged points use assigned visual markers. The alerts indicate the certainty of a real shift, not the magnitude of the change. When multiple rules are triggered at once, the system automatically surfaces the strongest alert.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '0 0 6px' }}>
@@ -559,7 +563,7 @@ export default function NoiseSignal() {
         </Sources>
       </Accordion>
 
-      <Accordion title="10 things you should know about this analysis" isOpen={!!open.ten} onToggle={() => toggle('ten')}>
+      <Accordion title="10 things you should know about this analysis" teaser="Why this changes the conversation with leadership, not just the chart." isOpen={!!open.ten} onToggle={() => toggle('ten')}>
         {[
           ['Core Strategic Principles', [
             'It separates "Signal" from "Noise": Daily shifts in digital marketing metrics (traffic, conversions, platform spend) are completely normal. This analysis draws a hard mathematical line so executives stop treating expected daily noise as a crisis.',
@@ -598,7 +602,7 @@ export default function NoiseSignal() {
         </Sources>
       </Accordion>
 
-      <Accordion title="Common noise culprits by channel" isOpen={!!open.channel} onToggle={() => toggle('channel')}>
+      <Accordion title="Common noise culprits by channel" teaser="Before you panic: ad fatigue, reporting delays, or a holiday shift?" isOpen={!!open.channel} onToggle={() => toggle('channel')}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', background: '#fff' }}>
             <thead>
@@ -619,7 +623,7 @@ export default function NoiseSignal() {
         </div>
       </Accordion>
 
-      <Accordion title="What this tool adds" isOpen={!!open.adds} onToggle={() => toggle('adds')}>
+      <Accordion title="What this tool adds" teaser="A plain-English verdict on your latest data point, plus four more things." isOpen={!!open.adds} onToggle={() => toggle('adds')}>
         <p style={{ margin: 0 }}>
           1. A plain-English verdict on your latest data point: within the noise, possible shift, or investigate.<br />
           2. A findings list that groups every signal by date range and rule.<br />
