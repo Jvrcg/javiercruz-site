@@ -46,7 +46,7 @@ export const tools = [
   },
   {
     label: 'Analytics',
-    title: 'Noise vs Signal Calculator',
+    title: 'Noise vs. Signal Calculator',
     description:
       'Is the change within the data noise, or do you need to investigate it? Upload a CSV of any marketing metric and get a plain-English verdict, flagged signals, and limits locked to your baseline.',
     href: '/tools/noise-vs-signal',
