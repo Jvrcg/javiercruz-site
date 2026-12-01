@@ -47,6 +47,53 @@ const softwareSchema = {
       </p>
     </header>
 
+    <figure class="hidden sm:block relative mx-auto mb-10 w-[70%] rounded-lg border border-gray-200 overflow-hidden">
+      <video
+        id="nvs-demo"
+        class="block w-full h-auto"
+        src="/videos/noise-vs-signal-demo.mp4"
+        poster="/videos/noise-vs-signal-demo-poster.jpg"
+        width="1200"
+        height="718"
+        muted
+        loop
+        playsinline
+        preload="metadata"
+        aria-label="Demo: the sample chart with Account for growth off, then on, then tooltips on two flagged weeks"
+      ></video>
+      <span class="absolute bottom-3 right-3 rounded bg-gray-900/75 px-2 py-0.5 text-xs font-medium text-white pointer-events-none">Preview</span>
+      <button
+        id="nvs-demo-toggle"
+        type="button"
+        aria-label="Pause demo"
+        class="absolute top-3 right-3 flex h-10 w-10 items-center justify-center rounded-full bg-gray-900/75 text-white hover:bg-gray-900"
+      >
+        <svg data-icon="pause" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12" fill="currentColor" /><rect x="8.5" y="1" width="3.5" height="12" fill="currentColor" /></svg>
+        <svg data-icon="play" class="hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1l10 6-10 6z" fill="currentColor" /></svg>
+      </button>
+    </figure>
+
+    <script>
+      const video = document.getElementById('nvs-demo') as HTMLVideoElement | null;
+      const btn = document.getElementById('nvs-demo-toggle');
+      if (video && btn) {
+        const pauseIcon = btn.querySelector('[data-icon="pause"]');
+        const playIcon = btn.querySelector('[data-icon="play"]');
+        const sync = () => {
+          const paused = video.paused;
+          pauseIcon?.classList.toggle('hidden', paused);
+          playIcon?.classList.toggle('hidden', !paused);
+          btn.setAttribute('aria-label', paused ? 'Play demo' : 'Pause demo');
+        };
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!reduce) video.play().catch(sync);
+        video.addEventListener('play', sync);
+        video.addEventListener('pause', sync);
+        btn.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
+        sync();
+      }
+    </script>
+
     <NoiseSignal client:load />
   </article>
 </BaseLayout>
