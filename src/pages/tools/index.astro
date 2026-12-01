@@ -1,6 +1,9 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { tools } from '../../data/tools.js';
+
+// Newest first: left to right, then down. Same-day tools keep their order in tools.js.
+const sortedTools = [...tools].sort((a, b) => b.addedDate.localeCompare(a.addedDate));
 ---
 
 <BaseLayout
@@ -20,8 +23,8 @@ import { tools } from '../../data/tools.js';
       </p>
     </header>
 
-    <div class="grid sm:grid-cols-2 gap-8">
-      {tools.map(tool => (
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+      {sortedTools.map(tool => (
         <article class="border border-gray-200 rounded-lg p-6 hover:border-blue-600 transition-colors" style="position:relative;cursor:pointer;">
           <p class="text-blue-600 font-medium text-sm tracking-wide uppercase mb-3">{tool.label}</p>
           <h2 class="text-xl font-semibold text-gray-900 mb-2">{tool.title}</h2>
