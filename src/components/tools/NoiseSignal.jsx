@@ -173,7 +173,7 @@ function buildFindings(data, A, trend, unit) {
     rows.push({ s: a, d: a === b ? lab[a] : `${lab[a]} to ${lab[b]}`, k: 1, t, m: a === b ? MEAN.p.replace('these dates', 'this date') : MEAN.p });
   });
   mrHigh.forEach((h, k) => {
-    if (h) rows.push({ s: k, d: lab[k], k: 1, t: `A jump of ${Number.isInteger(mr[k]) ? mr[k] : f2(mr[k])} from ${when(k - 1)} (${V[k - 1]}) to ${when(k)} (${V[k]}), above the upper range limit of ${f2(url)}.`, m: MEAN.m });
+    if (h) rows.push({ s: k, d: lab[k], k: 1, t: `A jump of ${Number.isInteger(mr[k]) ? mr[k] : f2(mr[k])} from ${when(k - 1)} (${V[k - 1]}) to ${when(k)} (${V[k]}), above the upper range limit of ${f2(url)}.`, m: MEAN.m, j: true });
   });
   groupsOf(A, V, 2).forEach(([a, b]) => {
     const up = V[a] > c[a];
@@ -225,6 +225,7 @@ export default function NoiseSignal() {
   const [dragOver, setDragOver] = useState(false);
   const [hover, setHover] = useState(null);
   const [open, setOpen] = useState({});
+  const [copied, setCopied] = useState(false);
   const toggle = k => setOpen(o => ({ ...o, [k]: !o[k] }));
 
   function load(parsed, name) {
@@ -333,6 +334,26 @@ export default function NoiseSignal() {
     else if (lt) verdict = { bg: '#fffbeb', b: '#fde68a', t: '#92400e', h: 'Possible shift: confirm what changed', p: `The ${latestLabel} came in at ${V[li]}, inside the noise band, but it is part of a pattern ${dir} ${ref}.`, r: 'Confirm what changed at the start of the pattern.' };
     else verdict = { bg: '#f0fdf4', b: '#bbf7d0', t: '#166534', h: 'Within the noise', p: `The ${latestLabel} came in at ${V[li]}, inside the noise band, with no pattern rules triggered.`, r: 'Keep monitoring' };
     const nudge = shouldNudge(A, V, B1, useTrend);
+    const summary = [
+      `Noise vs. Signal: ${data.name.replace(/\.csv$/i, '')}, ${data.longLabels[0]} to ${data.longLabels[li]}`,
+      `Verdict: ${verdict.h}`,
+      `Latest point: ${V[li]}`,
+      findings.length ? 'Signals found:' : 'Signals found: none',
+      ...findings.map(x => `- ${x.d}: Rule ${x.k}: ${x.j ? 'Big jump' : NAME[x.k]}`),
+      `Baseline: ${data.longLabels[B0]} to ${data.longLabels[B1 - 1]}, growth ${useTrend ? 'on' : 'off'}`,
+      'Chart: jjcruzgalera.com/tools/noise-vs-signal',
+    ].join('\n');
+    const copySummary = async () => {
+      try {
+        await navigator.clipboard.writeText(summary);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = summary; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    };
 
     results = (
       <div style={{ marginTop: 22 }}>
@@ -384,6 +405,13 @@ export default function NoiseSignal() {
           {useTrend && <p style={{ margin: '0 0 8px', fontSize: 14, lineHeight: 1.6 }}>Trend on: only departures from your growth line are flagged.</p>}
           <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}><b>Recommendation:</b> {verdict.r}</p>
         </div>
+        <button
+          type="button"
+          onClick={copySummary}
+          style={{ margin: '0 0 20px', fontSize: 13, fontWeight: 500, border: '1px solid #d1d5db', background: '#fff', color: '#111827', borderRadius: 6, padding: '7px 12px', cursor: 'pointer' }}
+        >
+          {copied ? 'Copied' : 'Copy summary for Slack/Stakeholders'}
+        </button>
 
         <div>
           <h4 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 8px', color: '#111827' }}>Findings ({findings.length})</h4>
