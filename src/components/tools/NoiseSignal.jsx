@@ -434,7 +434,10 @@ export default function NoiseSignal() {
 
   return (
     <div>
-      <Accordion title="How to use this tool, step by step" teaser="Upload a CSV or load the sample, lock your baseline, and get a verdict." isOpen={!!open.guide} onToggle={() => toggle('guide')}>
+      <Accordion title="How do I use the Noise vs. Signal (XmR) calculator?" teaser="Upload a CSV or load the sample, lock your baseline, and get a verdict." isOpen={!!open.guide} onToggle={() => toggle('guide')}>
+        <p style={{ margin: '0 0 10px' }}>To leverage this control chart tool (Noise vs. Signal calculator) you will need two columns, a date (YYYY-MM-DD) and a value, plus an optional last-year column (not necessary, but recommended if you want to see YoY performance). Use weekly totals, not daily numbers or rolling averages. Download the template for a ready-made file, or load the Syncflow sample to see how it works first.</p>
+        <p style={{ margin: '0 0 10px' }}>Upload your csv file, then set your baseline (time window you will base your analysis on). The default is to lock your limits to the first 20 points, which is recommended, but you can change the dates once your data loads. Pick 15 to 20 weeks from a stable period with no launches, budget shifts, or tracking fixes.</p>
+        <p style={{ margin: '0 0 10px' }}>If your selected metrics are growing (increased spend, etc.), turn on "Account for growth" so each week is judged against a trend line instead of a flat average, which would not be accurate. The findings list then shows every flagged week in date order, with the rule it broke.</p>
         <ol style={{ margin: 0, paddingLeft: 20, listStyleType: 'decimal' }}>
           <li style={{ marginBottom: 6 }}>Pick one metric to check, such as weekly demo requests or weekly MQLs (The tool looks at one metric at a time). Export it from your reporting tool or spreadsheet as a CSV with two columns: the date (YYYY-MM-DD) and the value.
             <ol type="a" style={{ margin: '6px 0 0', paddingLeft: 20, listStyleType: 'lower-alpha' }}>
@@ -515,21 +518,30 @@ export default function NoiseSignal() {
 
       {results}
 
-      <Accordion title="How this is calculated" teaser="The formulas behind the noise band, from the average to the upper range limit." isOpen={!!open.calc} onToggle={() => toggle('calc')}>
-        <p style={{ margin: 0 }}>
-          1. Moving range: the absolute difference between each point and the one prior.<br />
-          2. Limits lock to your selected baseline (first 20 points by default) to keep new data from skewing your results.<br />
-          3. Average: the mean of the baseline points. With "Account for growth" on, a straight trend line fit to the baseline replaces the average. Baseline points outside the untrended limits are left out of the fit.<br />
+      <Accordion title="How are XmR chart limits and noise bands calculated?" teaser="The formulas behind the noise band, from the average to the upper range limit." isOpen={!!open.calc} onToggle={() => toggle('calc')}>
+        <p style={{ margin: '0 0 10px' }}>The calculator builds an individuals and moving range chart (XmR) from your baseline weeks.</p>
+        <p style={{ margin: '0 0 10px' }}>
+          1. Limits lock to your selected baseline (first 20 points by default) to keep new data from skewing your results.<br />
+          2. Average: the mean of the baseline points. With "Account for growth" on, a straight trend line fit to the baseline replaces the average. Baseline points outside the untrended limits are left out of the fit.<br />
+          3. Moving range: the absolute difference between each point and the one prior.<br />
           4. Noise band: a variance threshold (what is considered normal based on your historical data) set at 2.66 times the average moving range above and below your baseline average (or trend line).<br />
           5. Upper range limit: 3.268 times the average moving range. Volatility jumps are flagged, excluding false positives when data transitions directly back inside the noise band.
         </p>
+        <p style={{ margin: 0 }}>Your locked limits don't shift with new data. A gradual slide can't hide inside the noise band. When you turn on "Account for growth" the flat average becomes a trend line fitted to your baseline.</p>
         <Sources>
           <L href="https://xmrit.com/articles/plot-xmr-chart-instructions/">Xmrit: How to Plot an XmR Chart</L>, <L href="https://xmrit.com/articles/why-you-need-to-lock-limits/">Xmrit: Why Locking Limits is Essential</L>, <L href="https://xmrit.com/articles/seasonality-and-trend-launch/">Xmrit: Trend and Seasonality Features</L>, <L href="https://www.qualitydigest.com/march97/html/spctool.html">Quality Digest: Good Limits From Bad Data</L>, <L href="https://xmrit.com/articles/how-often-measure-business-processes/">Xmrit: How Often Should You Measure Your Business Processes?</L>, <L href="https://xmrit.com/articles/saas-metrics-for-xmr-charts/">Xmrit: SaaS Metrics for XmR Charts</L>
         </Sources>
       </Accordion>
 
-      <Accordion title="How to read the signals & terminology" teaser="What each marker on the chart means and what to do when you see one." isOpen={!!open.signals} onToggle={() => toggle('signals')}>
-        <p style={{ ...S.sec, marginTop: 0 }}>How to read the signals</p>
+      <Accordion title="How do you read signals and run rules on an XmR chart?" teaser="What each marker on the chart means and what to do when you see one." isOpen={!!open.signals} onToggle={() => toggle('signals')}>
+        <p style={{ margin: '0 0 10px' }}>Three statistical process control rules (strongest signal to weakest) are used within the tool.</p>
+        <ol style={{ margin: '0 0 10px', paddingLeft: 20, listStyleType: 'decimal' }}>
+          <li style={{ marginBottom: 6 }}>Outlier (Rule 1). A single week falls outside the noise band, or jumps more from the week before than the upper range limit allows. Something unusual happened, often a one-time event. Find the cause before acting.</li>
+          <li style={{ marginBottom: 6 }}>Short run (Rule 2). Three of any four weeks in a row sit past the same halfway line between the center and a limit. Treat it as an early warning.</li>
+          <li style={{ marginBottom: 6 }}>Long run (Rule 3). Eight or more weeks in a row land on the same side of the center line. The level has likely shifted.</li>
+        </ol>
+        <p style={{ margin: '0 0 10px' }}>A week inside the band is noise, and a point sitting exactly on a limit line doesn't count as a signal. When a rule fires, look at what changed when the run started or possible events that may have impacted the performance.</p>
+        <p style={{ ...S.sec, marginTop: 0 }}>Deep dive into how to read the signals</p>
         <p style={{ fontSize: 12, color: '#6b7280', margin: '0 0 8px' }}>Flagged points use assigned visual markers. The alerts indicate the certainty of a real shift, not the magnitude of the change. When multiple rules are triggered at once, the system automatically surfaces the strongest alert.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '0 0 6px' }}>
           {[
@@ -591,7 +603,10 @@ export default function NoiseSignal() {
         </Sources>
       </Accordion>
 
-      <Accordion title="10 things you should know about this analysis" teaser="Why this changes the conversation with leadership, not just the chart." isOpen={!!open.ten} onToggle={() => toggle('ten')}>
+      <Accordion title="Why should marketers use XmR charts instead of averages or MoM comparisons?" teaser="Why this changes the conversation with leadership, not just the chart." isOpen={!!open.ten} onToggle={() => toggle('ten')}>
+        <p style={{ margin: '0 0 10px' }}>A monthly comparison looks at two numbers and ignores how much those numbers normally fluctuate. So an ordinary dip can set off a fire drill, and a real decline can look like a bad week.</p>
+        <p style={{ margin: '0 0 10px' }}>Control charts ask a different question. Is this week/point outside the range your own history says is normal? An individuals and moving range chart measures the typical week to week fluctuation in your data and sets its limits from that (outlines what has been natural within your business). Fluctuations inside the limits are noise. And the ones that break out of them are signals worth investigating. Think of seasonality, large campaign launches, market changes that impact your industry and others alike.</p>
+        <p style={{ margin: '0 0 10px' }}>Having these insights will arm you against going on witch hunts and provide leadership with a powerful, data-driven visual.</p>
         {[
           ['Core Strategic Principles', [
             'It separates "Signal" from "Noise": Daily shifts in digital marketing metrics (traffic, conversions, platform spend) are completely normal. This analysis draws a hard mathematical line so executives stop treating expected daily noise as a crisis.',
