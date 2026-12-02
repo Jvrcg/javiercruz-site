@@ -492,14 +492,14 @@ export default function NoiseSignal() {
 
       <Accordion title="How are XmR chart limits and noise bands calculated?" teaser="The formulas behind the noise band, from the average to the upper range limit." isOpen={!!open.calc} onToggle={() => toggle('calc')}>
         <p style={{ margin: '0 0 10px' }}>The calculator builds an individuals and moving range chart (XmR) from your baseline weeks.</p>
-        <p style={{ margin: '0 0 10px' }}>Your locked limits don't shift with new data. A gradual slide can't hide inside the noise band. When you turn on "Account for growth" the flat average becomes a trend line fitted to your baseline.</p>
-        <p style={{ margin: 0 }}>
-          1. Moving range: the absolute difference between each point and the one prior.<br />
-          2. Limits lock to your selected baseline (first 20 points by default) to keep new data from skewing your results.<br />
-          3. Average: the mean of the baseline points. With "Account for growth" on, a straight trend line fit to the baseline replaces the average. Baseline points outside the untrended limits are left out of the fit.<br />
+        <p style={{ margin: '0 0 10px' }}>
+          1. Limits lock to your selected baseline (first 20 points by default) to keep new data from skewing your results.<br />
+          2. Average: the mean of the baseline points. With "Account for growth" on, a straight trend line fit to the baseline replaces the average. Baseline points outside the untrended limits are left out of the fit.<br />
+          3. Moving range: the absolute difference between each point and the one prior.<br />
           4. Noise band: a variance threshold (what is considered normal based on your historical data) set at 2.66 times the average moving range above and below your baseline average (or trend line).<br />
           5. Upper range limit: 3.268 times the average moving range. Volatility jumps are flagged, excluding false positives when data transitions directly back inside the noise band.
         </p>
+        <p style={{ margin: 0 }}>Your locked limits don't shift with new data. A gradual slide can't hide inside the noise band. When you turn on "Account for growth" the flat average becomes a trend line fitted to your baseline.</p>
         <Sources>
           <L href="https://xmrit.com/articles/plot-xmr-chart-instructions/">Xmrit: How to Plot an XmR Chart</L>, <L href="https://xmrit.com/articles/why-you-need-to-lock-limits/">Xmrit: Why Locking Limits is Essential</L>, <L href="https://xmrit.com/articles/seasonality-and-trend-launch/">Xmrit: Trend and Seasonality Features</L>, <L href="https://www.qualitydigest.com/march97/html/spctool.html">Quality Digest: Good Limits From Bad Data</L>, <L href="https://xmrit.com/articles/how-often-measure-business-processes/">Xmrit: How Often Should You Measure Your Business Processes?</L>, <L href="https://xmrit.com/articles/saas-metrics-for-xmr-charts/">Xmrit: SaaS Metrics for XmR Charts</L>
         </Sources>
