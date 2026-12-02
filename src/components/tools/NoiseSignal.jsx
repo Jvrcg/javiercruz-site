@@ -492,12 +492,6 @@ export default function NoiseSignal() {
 
       <Accordion title="How are XmR chart limits and noise bands calculated?" teaser="The formulas behind the noise band, from the average to the upper range limit." isOpen={!!open.calc} onToggle={() => toggle('calc')}>
         <p style={{ margin: '0 0 10px' }}>The calculator builds an individuals and moving range chart (XmR) from your baseline weeks.</p>
-        <ol style={{ margin: '0 0 10px', paddingLeft: 20, listStyleType: 'decimal' }}>
-          <li style={{ marginBottom: 6 }}>The average of the baseline values becomes the center line.</li>
-          <li style={{ marginBottom: 6 }}>The moving range is the change from one week to the next, ignoring direction. All of those changes are then averaged.</li>
-          <li style={{ marginBottom: 6 }}>The control limits sit at the average plus and minus 2.66 times the average moving range. The shaded noise band between them is the variation to expect when nothing has changed.</li>
-          <li style={{ marginBottom: 6 }}>The upper range limit is 3.268 times the average moving range. That's the biggest week-over-week jump noise can explain.</li>
-        </ol>
         <p style={{ margin: '0 0 10px' }}>Your locked limits don't shift with new data. A gradual slide can't hide inside the noise band. When you turn on "Account for growth" the flat average becomes a trend line fitted to your baseline.</p>
         <p style={{ margin: 0 }}>
           1. Moving range: the absolute difference between each point and the one prior.<br />
@@ -519,7 +513,7 @@ export default function NoiseSignal() {
           <li style={{ marginBottom: 6 }}>Long run (Rule 3). Eight or more weeks in a row land on the same side of the center line. The level has likely shifted.</li>
         </ol>
         <p style={{ margin: '0 0 10px' }}>A week inside the band is noise, and a point sitting exactly on a limit line doesn't count as a signal. When a rule fires, look at what changed when the run started or possible events that may have impacted the performance.</p>
-        <p style={{ ...S.sec, marginTop: 0 }}>How to read the signals</p>
+        <p style={{ ...S.sec, marginTop: 0 }}>Deep dive into how to read the signals</p>
         <p style={{ fontSize: 12, color: '#6b7280', margin: '0 0 8px' }}>Flagged points use assigned visual markers. The alerts indicate the certainty of a real shift, not the magnitude of the change. When multiple rules are triggered at once, the system automatically surfaces the strongest alert.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '0 0 6px' }}>
           {[
