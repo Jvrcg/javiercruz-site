@@ -514,7 +514,7 @@ export default function NoiseSignal() {
       <Accordion title="How do you read signals and run rules on an XmR chart?" teaser="What each marker on the chart means and what to do when you see one." isOpen={!!open.signals} onToggle={() => toggle('signals')}>
         <p style={{ margin: '0 0 10px' }}>Three statistical process control rules (strongest signal to weakest) are used within the tool.</p>
         <ol style={{ margin: '0 0 10px', paddingLeft: 20, listStyleType: 'decimal' }}>
-          <li style={{ marginBottom: 6 }}>Outlier (Rule 1). A single week falls outside the noise band. Something unusual happened, often a one-time event. Find the cause before acting.</li>
+          <li style={{ marginBottom: 6 }}>Outlier (Rule 1). A single week falls outside the noise band, or jumps more from the week before than the upper range limit allows. Something unusual happened, often a one-time event. Find the cause before acting.</li>
           <li style={{ marginBottom: 6 }}>Short run (Rule 2). Three of any four weeks in a row sit past the same halfway line between the center and a limit. Treat it as an early warning.</li>
           <li style={{ marginBottom: 6 }}>Long run (Rule 3). Eight or more weeks in a row land on the same side of the center line. The level has likely shifted.</li>
         </ol>
