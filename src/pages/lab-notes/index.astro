@@ -3,7 +3,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getCollection } from 'astro:content';
 
 const posts = (await getCollection('lab-notes')).sort(
-  (a, b) => b.data.publishDate.getTime() - a.data.publishDate.getTime()
+  // Newest first. Same-day posts fall back to file name (A to Z) so the order never changes between builds.
+  (a, b) => b.data.publishDate.getTime() - a.data.publishDate.getTime() || a.id.localeCompare(b.id)
 );
 ---
 
@@ -45,17 +46,6 @@ const posts = (await getCollection('lab-notes')).sort(
                     {post.data.title}
                   </h2>
                   <p class="text-gray-600 text-sm leading-relaxed">{post.data.description}</p>
-                  {post.data.tags && post.data.tags.length > 0 && (
-                    <ul class="flex flex-wrap gap-2 list-none p-0 mt-3" role="list">
-                      {post.data.tags.map(tag => (
-                        <li>
-                          <span class="text-xs font-medium bg-gray-100 text-gray-600 px-2 py-1 rounded">
-                            {tag}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
                 </a>
               </article>
             </li>
