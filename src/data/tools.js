@@ -55,4 +55,15 @@ export const tools = [
     secondaryHref: null,
     secondaryText: null,
   },
+  {
+    label: 'Forecasting',
+    title: 'Paid Media Forecasting Tool for Marketers',
+    description:
+      'Test a new paid media budget against four independent models and see the floor, consensus, and ceiling instead of a single number.',
+    href: '/tools/paid-media-forecasting',
+    addedDate: '2026-12-10',
+    linkText: 'Open the tool',
+    secondaryHref: null,
+    secondaryText: null,
+  },
 ];

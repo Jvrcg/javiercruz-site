@@ -1,0 +1,680 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ResponsiveContainer, ComposedChart, Area, Line, Scatter, XAxis, YAxis, CartesianGrid,
+  Tooltip, Legend, ReferenceLine, ReferenceDot,
+} from 'recharts';
+import {
+  Upload, TrendingUp, Target, AlertTriangle, Clock, ChevronDown, Copy, Check, Table2, Layers, SlidersHorizontal,
+} from 'lucide-react';
+import {
+  parseCsv, qaReport, MIN_DAYS, channelsOf, dailySeries, dailyPace, funnelAverages, futureDates,
+  weeklyView, periodRange, periodTable, fitPower, modelA, modelB, seasonality, modelC, modelD, ensemble, isNum, HORIZONS, ALL, REQUIRED_COLS,
+} from './paidMediaForecastMath.js';
+
+// Paid Media Forecasting Tool
+// Privacy rules:
+// 1. Uploaded files are read in the browser only (FileReader). Nothing is sent anywhere.
+// 2. Data lives in React state only. No localStorage, sessionStorage or IndexedDB.
+// 3. Nothing from the file is pushed to the dataLayer.
+// 4. The template download is built client-side with a Blob URL.
+// The only network request is loading the public Syncflow sample file from this site.
+
+const MODELS = [
+  { key: 'A', name: 'A. Diminishing returns curve', short: 'Power curve', color: '#2563eb' },
+  { key: 'B', name: 'B. Bottom-up funnel', short: 'Funnel', color: '#0d9488' },
+  { key: 'C', name: 'C. Seasonality + trend', short: 'Seasonal trend', color: '#d97706' },
+  { key: 'D', name: 'D. Trailing pace anchor', short: 'Pace anchor', color: '#7c3aed' },
+];
+const DEFAULT_WEIGHTS = { A: { active: true, weight: 25 }, B: { active: true, weight: 25 }, C: { active: true, weight: 25 }, D: { active: true, weight: 25 } };
+const SAMPLE_URL = '/data/syncflow_paid_media_forecast.csv';
+const SAMPLE_NAME = 'Syncflow Paid Media Forecast';
+const TEMPLATE = 'date,channel,spend,impressions,clicks,conversions,revenue\n2026-09-01,LinkedIn,1400.00,36800,200,45,9450.00\n2026-09-02,LinkedIn,1250.50,33100,182,41,8610.00\n';
+
+// Weekly chart tooltip. On actual weeks it shows only the actual (the consensus point there is just the join).
+function WeeklyTip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload;
+  const items = isNum(row.actual) ? payload.filter(p => p.dataKey === 'actual') : payload.filter(p => p.dataKey !== 'actual');
+  return (
+    <div className="rounded-md border border-gray-200 bg-white px-3 py-2 text-xs shadow-sm">
+      <p className="mb-1 font-semibold text-gray-900">Week of {label}</p>
+      {items.map(p => (
+        <p key={p.dataKey} style={{ color: p.dataKey === 'range' ? '#2563eb' : p.color }}>
+          {p.name}: {Array.isArray(p.value) ? `${fInt(p.value[0])} to ${fInt(p.value[1])}` : fInt(p.value)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fDay = iso => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}`;
+const daysInMonth = iso => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7), 0)).getUTCDate();
+function periodLabel(r, mode) {
+  if (mode === 'week') return r.days === 7 ? `${fDay(r.start)} to ${fDay(r.end)}` : `${fDay(r.start)} to ${fDay(r.end)} (${r.days} day${r.days > 1 ? 's' : ''})`;
+  const m = `${MONTHS[+r.start.slice(5, 7) - 1]} ${r.start.slice(0, 4)}`;
+  return r.days === daysInMonth(r.start) ? m : `${m} (${r.days} day${r.days > 1 ? 's' : ''})`;
+}
+
+const notYet = r => ({ ok: false, reason: `Not enough history. Available ${r?.readyDate}.`, totalConv: NaN, totalRev: NaN, daily: [] });
+
+const fInt = v => (isNum(v) ? Math.round(v).toLocaleString('en-US') : 'n/a');
+const fMoney = v => (isNum(v) ? '$' + Math.round(v).toLocaleString('en-US') : 'n/a');
+const fMoney2 = v => (isNum(v) ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'n/a');
+const fX = v => (isNum(v) ? v.toFixed(2) + 'x' : 'n/a');
+const fPct = v => (isNum(v) ? (v * 100).toFixed(2) + '%' : 'n/a');
+const fSigned = v => (v > 0 ? '+' : '') + v + '%';
+
+function J() {
+  return <span title="Judgment call, not derived from data" className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">[J]</span>;
+}
+
+function Card({ children, className = '' }) {
+  return <section className={`mt-6 rounded-xl border border-gray-200 bg-white p-5 ${className}`}>{children}</section>;
+}
+
+function Eyebrow({ icon: Icon, children }) {
+  return <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-blue-600">{Icon && <Icon size={14} />}{children}</p>;
+}
+
+function SliderRow({ label, value, min, max, step, onChange, display, extra }) {
+  return (
+    <label className="block">
+      <span className="flex items-center justify-between text-sm text-gray-700"><span>{label}{extra}</span><span className="font-semibold text-gray-900">{display}</span></span>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} className="mt-1 w-full accent-blue-600" />
+    </label>
+  );
+}
+
+function BlendNote() {
+  return (
+    <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Why I don't blend channels in the math</p>
+      <p className="mt-2 text-sm text-gray-800">I evaluate channels separately, not blended. You wouldn't lump email in with paid media, and the same logic applies here. Think of your mix like an orchestra: each instrument plays its own role, and they build on each other instead of competing for the same solo.</p>
+    </div>
+  );
+}
+
+export default function PaidMediaForecast() {
+  // == data ==
+  const [rows, setRows] = useState(null);
+  const [source, setSource] = useState('');
+  const [error, setError] = useState('');
+  const [notes, setNotes] = useState([]);
+  const [qa, setQa] = useState([]);
+  const [pending, setPending] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+  const channels = useMemo(() => (rows ? channelsOf(rows) : []), [rows]);
+  const [channel, setChannel] = useState('');
+  // Channels with under MIN_DAYS days: what the user chose to do with each ('partial' | 'exclude' | 'wait').
+  const [newChoice, setNewChoice] = useState({});
+  const [includeNewInAll, setIncludeNewInAll] = useState(false);
+  const qaOf = ch => qa.find(r => r.channel === ch);
+  const isNew = ch => { const r = qaOf(ch); return !!r && !r.enough; };
+  const choiceOf = ch => newChoice[ch] || 'partial';
+  const listed = qa.filter(r => !(isNew(r.channel) && choiceOf(r.channel) === 'exclude'));
+  const newListed = listed.filter(r => !r.enough);
+  const allSet = useMemo(() => new Set(listed.filter(r => r.enough || includeNewInAll).map(r => r.channel)), [qa, newChoice, includeNewInAll]);
+  const series = useMemo(() => {
+    if (!rows) return [];
+    if (channel === ALL) return dailySeries(rows.filter(r => allSet.has(r.channel)), ALL);
+    return dailySeries(rows, channel);
+  }, [rows, channel, allSet]);
+  const newSelected = channel !== ALL && isNew(channel);
+  const waiting = newSelected && choiceOf(channel) === 'wait';
+  // Partial: Models C and D need a MIN_DAYS window, so they sit out for a new channel.
+  const partial = newSelected && choiceOf(channel) === 'partial';
+
+  // == scenario inputs ==
+  const [horizon, setHorizon] = useState(30);
+  const pace = useMemo(() => dailyPace(series), [series]);
+  const defaultBudget = isNum(pace) ? Math.round(pace * horizon * 1.25) : 0;
+  const [budget, setBudget] = useState(defaultBudget);
+  useEffect(() => { setBudget(defaultBudget); }, [defaultBudget]);
+  const [cpmChange, setCpmChange] = useState(0);
+  const [cvrChange, setCvrChange] = useState(0);
+
+  // == editable assumptions (judgment calls) ==
+  const [useFitB, setUseFitB] = useState(true);
+  const [customElasticity, setCustomElasticity] = useState(1);
+  const [weight14, setWeight14] = useState(50);
+  const [penalty, setPenalty] = useState(5);
+  const [step, setStep] = useState(20);
+
+  // == model settings ==
+  const [settings, setSettings] = useState(DEFAULT_WEIGHTS);
+  const [excluded, setExcluded] = useState(() => new Set());
+  useEffect(() => { setExcluded(new Set()); }, [rows, channel]);
+  const [tab, setTab] = useState('trajectory');
+
+  const dailyTarget = horizon > 0 ? budget / horizon : 0;
+  const funnel = useMemo(() => funnelAverages(series), [series]);
+  const aov = isNum(funnel.aov) ? funnel.aov : 0;
+  const fit = useMemo(() => fitPower(series.filter(d => !excluded.has(d.date))), [series, excluded]);
+  const seas = useMemo(() => seasonality(series), [series]);
+  const elasticity = useFitB ? (fit.ok ? fit.b : NaN) : customElasticity;
+
+  const results = useMemo(() => ({
+    A: modelA({ fit, dailyTarget, horizon, aov }),
+    B: modelB({ funnel, budget, horizon, cpmChange: cpmChange / 100, cvrChange: cvrChange / 100 }),
+    C: partial ? notYet(qaOf(channel)) : modelC({ seas, series, dailyTarget, pace, elasticity, horizon, aov }),
+    D: partial ? notYet(qaOf(channel)) : modelD({ series, budget, horizon, pace, dailyTarget, weight14: weight14 / 100, penalty: penalty / 100, step: step / 100, aov }),
+  }), [fit, dailyTarget, horizon, aov, funnel, budget, cpmChange, cvrChange, seas, series, pace, elasticity, weight14, penalty, step, partial, channel, qa]);
+
+  const models = MODELS.map(m => ({ ...m, result: results[m.key] }));
+  // Significance applies to Models A (spend curve) and C (trend) only. B and D estimate rates: precision, not significance.
+  const sigOf = key => (key === 'A' ? (fit.ok ? fit.test : null) : key === 'C' ? (!partial && seas.ok ? seas.test : null) : null);
+  const ens = useMemo(() => ensemble(models, settings, budget, horizon), [results, settings, budget, horizon]);
+
+  const trajectoryData = useMemo(() => {
+    const live = ens.ok ? ens.live : [];
+    const weights = Object.fromEntries(MODELS.map(m => [m.key, settings[m.key].weight]));
+    const all = weeklyView(series, results, live, weights, horizon);
+    // Chart full weeks only, so a short final week doesn't read as a drop. Its days stay in every total above.
+    const rows = all.filter(r => !r.forecast || r.days === 7).map(r => {
+      const out = { label: r.label, actual: r.actual, consensus: r.consensus, range: r.range };
+      for (const m of MODELS) if (live.includes(m.key) && isNum(r[m.key])) out[m.key] = r[m.key];
+      return out;
+    });
+    // Join the consensus line and band to the last actual week so the forecast reads as a continuation.
+    const lastActual = rows.filter(r => isNum(r.actual)).pop();
+    if (lastActual && ens.ok) { lastActual.consensus = lastActual.actual; lastActual.range = [lastActual.actual, lastActual.actual]; }
+    const short = all.find(r => r.forecast && r.days < 7);
+    return { rows, shortDays: short ? short.days : 0 };
+  }, [series, horizon, results, settings, ens]);
+  const firstForecastLabel = trajectoryData.rows.find(r => !isNum(r.actual))?.label;
+
+  // By model: same weeks as the main chart, one series per model with its own 95% range per week.
+  const byModel = useMemo(() => {
+    const rows = trajectoryData.rows;
+    const nActual = rows.filter(r => isNum(r.actual)).length;
+    let yMax = 0;
+    const charts = MODELS.map(m => {
+      const r = results[m.key];
+      if (!r.ok) return { ...m, ok: false, reason: r.reason };
+      const data = rows.map((row, k) => {
+        if (isNum(row.actual)) { yMax = Math.max(yMax, row.actual); return { label: row.label, actual: row.actual }; }
+        const i = (k - nActual) * 7;
+        const v = r.daily.slice(i, i + 7).reduce((a, b) => a + b, 0);
+        const band = periodRange(r, i, 7);
+        yMax = Math.max(yMax, v, band ? band[1] : 0);
+        return { label: row.label, forecast: v, band: band || undefined };
+      });
+      const last = data[nActual - 1];
+      if (last) { last.forecast = last.actual; last.band = [last.actual, last.actual]; }
+      return { ...m, ok: true, data };
+    });
+    // Round the shared axis top up to a clean step so the tick labels read cleanly.
+    const raw = yMax * 1.05, step = raw > 1000 ? 250 : raw > 200 ? 50 : raw > 50 ? 10 : 5;
+    return { charts, yMax: Math.max(step, Math.ceil(raw / step) * step) };
+  }, [trajectoryData, results]);
+
+  // Projected numbers table (weekly or monthly), for copying into a deck or doc.
+  const [periodMode, setPeriodMode] = useState('week');
+  const [copied, setCopied] = useState(false);
+  const periods = useMemo(() => {
+    if (!ens.ok) return [];
+    const weights = Object.fromEntries(MODELS.map(m => [m.key, settings[m.key].weight]));
+    return periodTable(series, results, ens.live, weights, horizon, periodMode, dailyTarget, aov);
+  }, [ens, settings, series, results, horizon, periodMode, dailyTarget, aov]);
+  const periodTotal = periods.length ? {
+    days: periods.reduce((a, r) => a + r.days, 0), spend: periods.reduce((a, r) => a + r.spend, 0), conv: periods.reduce((a, r) => a + r.conv, 0),
+    rev: periods.reduce((a, r) => a + r.rev, 0),
+  } : null;
+  const PERIOD_HEAD = ['Period', 'Days', 'Spend', 'Conversions', 'Floor to ceiling', 'Revenue', 'CPA', 'ROAS'];
+  const periodCells = r => [periodLabel(r, periodMode), String(r.days), fMoney(r.spend), fInt(r.conv), `${fInt(r.floor)} to ${fInt(r.ceil)}`, fMoney(r.rev), fMoney2(r.cpa), fX(r.roas)];
+  const totalCells = t => ['Total', String(t.days), fMoney(t.spend), fInt(t.conv), `${fInt(ens.floorConv)} to ${fInt(ens.ceilConv)}`, fMoney(t.rev), fMoney2(t.spend / t.conv), fX(t.rev / t.spend)];
+  async function copyTable() {
+    const tsv = [PERIOD_HEAD, ...periods.map(periodCells), totalCells(periodTotal)].map(r => r.join('\t')).join('\n');
+    try { await navigator.clipboard.writeText(tsv); }
+    catch {
+      const ta = document.createElement('textarea'); ta.value = tsv; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } finally { ta.remove(); }
+    }
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
+  }
+
+  const scatterIn = series.filter(d => !excluded.has(d.date)).map(d => ({ spend: d.spend, conversions: d.conversions, date: d.date }));
+  const scatterOut = series.filter(d => excluded.has(d.date)).map(d => ({ spend: d.spend, conversions: d.conversions, date: d.date }));
+  const curve = useMemo(() => {
+    if (!fit.ok) return [];
+    const maxX = Math.max(dailyTarget, ...series.map(d => d.spend)) * 1.05;
+    const lo = Math.max(1, Math.min(...series.map(d => d.spend).filter(v => v > 0)) * 0.9);
+    return Array.from({ length: 60 }, (_, k) => { const x = lo + (k * (maxX - lo)) / 59; return { spend: x, fitted: fit.a * Math.pow(x, fit.b) }; });
+  }, [fit, series, dailyTarget]);
+
+  const toggleDot = p => {
+    const date = p?.payload?.date ?? p?.date;
+    if (!date) return;
+    setExcluded(prev => { const n = new Set(prev); n.has(date) ? n.delete(date) : n.add(date); return n; });
+  };
+
+  // Load parsed text. Rejects the file (keeps the previous data) when nothing usable is in it.
+  function fromText(text, name) {
+    setError(''); setNotes([]);
+    const p = parseCsv(text);
+    if (p.errors.length) { setError(p.errors[0]); return; }
+    if (!p.rows.length) { setError("We couldn't find any rows. Each row needs a date (YYYY-MM-DD or M/D/YYYY) and numbers for every column."); return; }
+    const report = qaReport(p.rows);
+    const usable = report.filter(r => r.enough);
+    const n = [];
+    if (p.badRows.length) n.push(`Skipped ${p.badRows.length} row(s) we couldn't read (bad date, text, or a negative number): row ${p.badRows.slice(0, 5).join(', ')}${p.badRows.length > 5 ? ', ...' : ''}.`);
+    if (p.dupes) n.push(`${p.dupes} row(s) repeated a date and channel already in the file. We added them together.`);
+    setRows(p.rows); setSource(name); setQa(report); setNotes(n); setPending(null);
+    setNewChoice({}); setIncludeNewInAll(false);
+    setChannel((usable[0] || report[0]).channel);
+  }
+
+  function pick(file) { setPending(file || null); setError(''); }
+
+  function submit() {
+    if (!pending) { setError('Choose a CSV first, then press Submit.'); return; }
+    if (!/\.csv$/i.test(pending.name)) { setError("That file isn't a CSV. Export your data as .csv and try again."); return; }
+    const reader = new FileReader();
+    reader.onload = () => fromText(String(reader.result || ''), pending.name);
+    reader.readAsText(pending);
+  }
+
+  async function loadSample() {
+    try {
+      const res = await fetch(SAMPLE_URL);
+      if (!res.ok) throw new Error('fetch failed');
+      fromText(await res.text(), SAMPLE_NAME);
+    } catch {
+      setError("We couldn't load the sample file. Refresh the page and try again.");
+    }
+  }
+
+  function downloadTemplate() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([TEMPLATE], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'paid_media_forecast_template.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  const setModel = (key, patch) => setSettings(s => ({ ...s, [key]: { ...s[key], ...patch } }));
+  const sliderMax = isNum(pace) && pace > 0 ? Math.round(pace * horizon * 3) : Math.max(1000, budget * 2);
+  const warnings = [];
+  if (rows && channel === ALL && channels.length > 1) warnings.push('All channels are summed into one series. See the note above before you rely on this view.');
+  if (fit.ok && fit.maxSpend < dailyTarget) warnings.push(`Target daily spend (${fMoney(dailyTarget)}) is above the highest spend day in the fit (${fMoney(fit.maxSpend)}). Model A is extrapolating past the data.`);
+  if (fit.ok && !(fit.b > 0 && fit.b < 1)) warnings.push(`Fitted exponent b = ${fit.b.toFixed(3)} is outside 0 to 1, so this data does not show diminishing returns.`);
+  if (rows && series.length < 30) warnings.push(`Only ${series.length} days of history. Trailing 30-day averages use what is there.`);
+
+  return (
+    <div className="text-gray-900">
+      {/* == data == */}
+      <Card className="mt-0">
+        <Eyebrow icon={Layers}>Step 1</Eyebrow>
+        <h3 className="mb-2 text-lg font-semibold">Prepare your data</h3>
+        <p className="text-xs text-gray-500">Columns: {REQUIRED_COLS.join(', ')}, plus channel (recommended). One row per day per channel, at least {MIN_DAYS} days.</p>
+        <p className="mt-1.5"><button type="button" onClick={downloadTemplate} className="text-sm text-blue-600 underline">Download template</button></p>
+        <hr className="my-4 border-gray-200" />
+        <Eyebrow icon={Upload}>Step 2</Eyebrow>
+        <h3 className="mb-2 text-lg font-semibold">Upload and submit</h3>
+        <div
+          onDragEnter={e => { e.preventDefault(); setDragOver(true); }}
+          onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={e => { e.preventDefault(); setDragOver(false); }}
+          onDrop={e => { e.preventDefault(); setDragOver(false); pick(e.dataTransfer.files[0]); }}
+          className={`rounded-lg border-2 border-dashed px-4 py-5 text-center ${dragOver ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-slate-50'}`}
+        >
+          <p className="font-semibold">Drag your CSV here</p>
+          <p className="text-sm text-gray-500">or <label className="cursor-pointer text-blue-600 underline">choose a file<input type="file" accept=".csv" className="hidden" onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }} /></label></p>
+          {pending && <p className="mt-2 text-sm text-gray-500">Selected: {pending.name}</p>}
+        </div>
+        <div className="mt-3 flex justify-end">
+          <button type="button" onClick={submit} className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700">Submit</button>
+        </div>
+        {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+        <p className="mt-2 text-sm text-gray-500">Want to see the tool in action before uploading your data? <button type="button" onClick={loadSample} className="text-blue-600 underline">Load the sample (Syncflow Paid Media Forecast)</button></p>
+        {rows && (
+          <>
+            <p className="mt-3 text-xs text-gray-500">Loaded: {source}. Your file stays in your browser.</p>
+            {notes.map(n => <p key={n} className="mt-1 text-xs text-amber-800">{n}</p>)}
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[560px] text-xs">
+                <thead><tr className="border-b border-gray-200 text-left text-gray-500"><th className="py-1 pr-2">Data check</th><th className="py-1 pr-2">Days</th><th className="py-1 pr-2">Date range</th><th className="py-1 pr-2">Missing days</th><th className="py-1 pr-2">0-spend days</th><th className="py-1 pr-2">0-conversion days</th><th className="py-1">Clicks above impressions</th></tr></thead>
+                <tbody>
+                  {qa.map(r => (
+                    <tr key={r.channel} className="border-b border-gray-100">
+                      <td className="py-1 pr-2 font-medium">{r.channel}{!r.enough && <span className="ml-1 text-amber-800">(under {MIN_DAYS} days)</span>}</td>
+                      <td className="py-1 pr-2">{r.days}</td><td className="py-1 pr-2">{r.first} to {r.last}</td>
+                      <td className={`py-1 pr-2 ${r.missingDays ? 'text-amber-800' : ''}`}>{r.missingDays}</td>
+                      <td className={`py-1 pr-2 ${r.zeroSpend ? 'text-amber-800' : ''}`}>{r.zeroSpend}</td>
+                      <td className={`py-1 pr-2 ${r.zeroConv ? 'text-amber-800' : ''}`}>{r.zeroConv}</td>
+                      <td className={`py-1 ${r.clicksOverImpr ? 'text-red-700' : ''}`}>{r.clicksOverImpr}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-1 text-xs text-gray-500">Missing days are left as gaps, not filled in. Days with 0 spend or 0 conversions are left out of Model A's curve fit.</p>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">Channel</span>
+              <select value={channel} onChange={e => setChannel(e.target.value)} className="rounded-md border border-gray-300 bg-white px-2 py-1">
+                {listed.map(r => <option key={r.channel} value={r.channel}>{r.enough ? r.channel : `${r.channel} (new, ${r.days} days)`}</option>)}
+                {listed.length > 1 && <option value={ALL}>All channels (blended)</option>}
+              </select>
+              {!waiting && <span className="text-gray-500">{series.length} days, trailing 30-day pace {fMoney(pace)}/day</span>}
+            </div>
+            {qa.some(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude') && (
+              <p className="mt-2 text-sm text-gray-500">
+                Left out: {qa.filter(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude').map(r => r.channel).join(', ')}.{' '}
+                <button type="button" onClick={() => setNewChoice(c => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== 'exclude')))} className="text-blue-600 underline">Add back</button>
+              </p>
+            )}
+            {channel === ALL && newListed.length > 0 && (
+              <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
+                <input type="checkbox" checked={includeNewInAll} onChange={e => setIncludeNewInAll(e.target.checked)} className="accent-blue-600" />
+                Include channels with under {MIN_DAYS} days ({newListed.map(r => r.channel).join(', ')})
+              </label>
+            )}
+            {newSelected && (() => {
+              const r = qaOf(channel);
+              const others = listed.filter(o => o.channel !== channel);
+              const opts = [
+                ['partial', 'Partial forecast', 'Run Models A and B only (recommended). C and D sit out until there are enough days.'],
+                ...(others.length ? [['exclude', 'Leave it out', 'Forecast the other channels and skip this one.']] : []),
+                ['wait', 'Wait', `Come back on ${r.readyDate}, when this channel reaches ${MIN_DAYS} days.`],
+              ];
+              return (
+                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  <p className="flex items-start gap-2 font-medium"><Clock size={16} className="mt-0.5 shrink-0" />{channel} has {r.days} days of data, starting {r.first}. Two of the four models need {MIN_DAYS} days, so a full forecast unlocks on {r.readyDate}.</p>
+                  <p className="mt-2">How do you want to move forward?</p>
+                  <div className="mt-2 space-y-2">
+                    {opts.map(([k, label, desc]) => (
+                      <label key={k} className="flex cursor-pointer items-start gap-2">
+                        <input type="radio" name={`new-${channel}`} checked={choiceOf(channel) === k} onChange={() => {
+                          setNewChoice(c => ({ ...c, [channel]: k }));
+                          if (k === 'exclude') setChannel(others.find(o => o.enough)?.channel || others[0].channel);
+                        }} className="mt-1 accent-blue-600" />
+                        <span><span className="font-medium">{label}.</span> {desc}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+            <BlendNote />
+          </>
+        )}
+      </Card>
+
+      {rows && !waiting && (<>
+      {/* == scenario == */}
+      <Card>
+        <Eyebrow icon={SlidersHorizontal}>Scenario inputs</Eyebrow>
+        <div className="grid gap-6 md:grid-cols-2">
+          <div>
+            <span className="text-sm text-gray-700">Target total budget for the horizon</span>
+            <div className="mt-1 flex items-center gap-2">
+              <span className="text-gray-500">$</span>
+              <input type="number" min={0} value={budget} onChange={e => setBudget(Math.max(0, Number(e.target.value) || 0))} className="w-36 rounded-md border border-gray-300 px-2 py-1 text-sm" />
+              <button type="button" onClick={() => setBudget(defaultBudget)} className="text-xs text-blue-600 underline">Reset to +25% of pace</button>
+            </div>
+            <input type="range" min={0} max={sliderMax} step={Math.max(1, Math.round(sliderMax / 300))} value={Math.min(budget, sliderMax)} onChange={e => setBudget(Number(e.target.value))} className="mt-2 w-full accent-blue-600" />
+            <p className="text-xs text-gray-500">{fMoney(dailyTarget)}/day vs {fMoney(pace)}/day trailing pace ({isNum(pace) && pace > 0 ? fSigned(Math.round((dailyTarget / pace - 1) * 100)) : 'n/a'})</p>
+            <p className="mt-4 text-sm text-gray-700">Forecast horizon</p>
+            <div className="mt-1 flex gap-2">
+              {HORIZONS.map(h => (
+                <button key={h} type="button" onClick={() => setHorizon(h)} className={`rounded-md border px-3 py-1 text-sm ${h === horizon ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{h} days</button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-4">
+            <p className="text-sm font-medium">Funnel stress test (Model B)</p>
+            <SliderRow label="Expected CPM change" value={cpmChange} min={-50} max={50} step={1} onChange={setCpmChange} display={fSigned(cpmChange)} />
+            <SliderRow label="Expected CVR change" value={cvrChange} min={-50} max={50} step={1} onChange={setCvrChange} display={fSigned(cvrChange)} />
+          </div>
+        </div>
+      </Card>
+
+      {/* == KPIs == */}
+      {warnings.map(w => <p key={w} className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{w}</p>)}
+      {ens.ok ? (
+        <div className="mt-6 grid gap-4 md:grid-cols-3">
+          <div className="rounded-xl border-2 border-gray-900 bg-white p-5 md:col-span-2">
+            <Eyebrow icon={Target}>{partial ? `Partial forecast: ${ens.live.length} of 4 models` : 'Consensus forecast (weighted ensemble)'}</Eyebrow>
+            <div className="mt-2 grid grid-cols-2 gap-4 sm:grid-cols-4">
+              {[['Conversions', fInt(ens.conv)], ['Revenue', fMoney(ens.rev)], ['Blended CPA', fMoney2(ens.cpa)], ['ROAS', fX(ens.roas)]].map(([l, v]) => (
+                <div key={l}><p className="text-xs text-gray-500">{l}</p><p className="text-2xl font-semibold">{v}</p></div>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-gray-500">{horizon} days, {fMoney(budget)} budget, {ens.live.length} of 4 models in the blend.</p>
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-gray-50 p-5">
+            <Eyebrow icon={TrendingUp}>Forecast range</Eyebrow>
+            <p className="text-xs text-gray-500">Conversions, floor to ceiling</p>
+            <p className="text-xl font-semibold">{fInt(ens.floorConv)} to {fInt(ens.ceilConv)}</p>
+            <p className="mt-2 text-xs text-gray-500">Revenue, floor to ceiling</p>
+            <p className="text-xl font-semibold">{fMoney(ens.floorRev)} to {fMoney(ens.ceilRev)}</p>
+            <p className="mt-2 text-xs text-gray-500">Spread: {isNum(ens.conv) && ens.conv > 0 ? ((ens.ceilConv - ens.floorConv) / ens.conv * 100).toFixed(1) + '% of consensus' : 'n/a'}</p>
+          </div>
+        </div>
+      ) : <p className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{ens.reason}</p>}
+
+      {/* == charts == */}
+      <Card>
+        <div className="mb-4 flex gap-2 border-b border-gray-200">
+          {[['trajectory', 'Ensemble range and trajectory'], ['bymodel', 'By model'], ['scatter', 'Scatter plot and curve fitter']].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setTab(k)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === k ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{l}</button>
+          ))}
+        </div>
+        {tab === 'trajectory' ? (
+          <>
+            <p className="mb-2 text-xs text-gray-500">Weekly conversions. Gray = the last {trajectoryData.rows.filter(r => isNum(r.actual)).length} weeks of actuals. After the divider: the forecast, with the shaded band from the lowest to the highest model each week. Models A, B and D spread evenly across days; Model C follows the day-of-week pattern.{trajectoryData.shortDays > 0 && ` The last ${trajectoryData.shortDays} days of the horizon don't make a full week, so they're left off the chart. They're included in every total above.`}</p>
+            <div className="h-80 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={trajectoryData.rows} margin={{ top: 22, right: 16, bottom: 4, left: 8 }}>
+                  <CartesianGrid stroke="#e5e7eb" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6b7280' }} interval="preserveStartEnd" minTickGap={8} />
+                  <YAxis domain={[0, 'auto']} tick={{ fontSize: 11, fill: '#6b7280' }} tickFormatter={v => v.toLocaleString('en-US')} width={56} />
+                  {firstForecastLabel && <ReferenceLine x={firstForecastLabel} stroke="#9ca3af" strokeDasharray="3 3" label={{ value: 'Forecast', position: 'insideTopLeft', fontSize: 11, fill: '#6b7280' }} />}
+                  <Tooltip content={<WeeklyTip />} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Area dataKey="range" name="Floor to ceiling" fill="#93c5fd" fillOpacity={0.35} stroke="none" isAnimationActive={false} />
+                  {MODELS.filter(m => results[m.key].ok && settings[m.key].active).map(m => (
+                    <Line key={m.key} dataKey={m.key} name={m.short} stroke={m.color} strokeWidth={1.5} strokeDasharray="4 3" dot={false} isAnimationActive={false} />
+                  ))}
+                  <Line dataKey="actual" name="Actual" stroke="#9ca3af" strokeWidth={2.5} dot={{ r: 2.5 }} isAnimationActive={false} connectNulls={false} />
+                  <Line dataKey="consensus" name="Consensus" stroke="#111827" strokeWidth={3} dot={{ r: 2.5 }} isAnimationActive={false} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </>
+        ) : tab === 'bymodel' ? (
+          <>
+            <p className="mb-3 text-xs text-gray-500">Weekly conversions for each model on its own, all on the same scale. Gray = actuals. The shaded band is that model's 95% range: narrow means the data pins it down, wide means treat it as rough. Full weeks only, like the main chart.</p>
+            <div className="grid gap-4 md:grid-cols-2">
+              {byModel.charts.map(m => (
+                <div key={m.key} className="rounded-lg border border-gray-200 p-3">
+                  <p className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: m.color }} />{m.name}
+                    {sigOf(m.key) && !sigOf(m.key).significant && m.ok && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">Low confidence: {Math.floor(sigOf(m.key).confidence * 100)}% (95% standard)</span>}
+                    {!settings[m.key].active && <span className="text-xs font-normal text-gray-500">(off in the blend)</span>}
+                  </p>
+                  {m.ok ? (
+                    <div className="h-48 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <ComposedChart data={m.data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                          <CartesianGrid stroke="#e5e7eb" vertical={false} />
+                          <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#6b7280' }} interval="preserveStartEnd" minTickGap={12} />
+                          <YAxis domain={[0, byModel.yMax]} tick={{ fontSize: 10, fill: '#6b7280' }} width={40} />
+                          <Tooltip content={<WeeklyTip />} />
+                          <Area dataKey="band" name="95% range" fill={m.color} fillOpacity={0.15} stroke="none" isAnimationActive={false} />
+                          <Line dataKey="actual" name="Actual" stroke="#9ca3af" strokeWidth={2} dot={false} isAnimationActive={false} />
+                          <Line dataKey="forecast" name={m.short} stroke={m.color} strokeWidth={2.5} dot={false} isAnimationActive={false} />
+                        </ComposedChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : <p className="py-8 text-center text-sm text-red-700">{m.reason}</p>}
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              {fit.ok ? (
+                <>
+                  <code className="rounded bg-gray-100 px-2 py-0.5">Conversions = {fit.a.toFixed(4)} * Spend^{fit.b.toFixed(3)}</code>
+                  <span>R² (log-log) = {isNum(fit.r2) ? fit.r2.toFixed(3) : 'n/a'}</span>
+                  <span className="text-gray-500">{fit.n} days in fit</span>
+                </>
+              ) : <span className="text-red-700">{fit.reason}</span>}
+              {excluded.size > 0 && <button type="button" onClick={() => setExcluded(new Set())} className="text-blue-600 underline">Restore {excluded.size} excluded</button>}
+            </div>
+            <p className="mb-2 text-xs text-gray-500">Click a dot to exclude it as an outlier (click again to restore). The curve refits on every click. Days with 0 spend or 0 conversions cannot be log-transformed and are left out of the fit.</p>
+            <div className="h-80 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart margin={{ top: 24, right: 16, bottom: 16, left: 8 }}>
+                  <CartesianGrid stroke="#e5e7eb" />
+                  <XAxis type="number" dataKey="spend" domain={['auto', 'auto']} tick={{ fontSize: 11, fill: '#6b7280' }} tickFormatter={v => '$' + Math.round(v).toLocaleString('en-US')} label={{ value: 'Daily spend', position: 'insideBottom', offset: -8, fontSize: 12, fill: '#374151' }} />
+                  <YAxis type="number" tick={{ fontSize: 11, fill: '#6b7280' }} width={48} label={{ value: 'Conversions', angle: -90, position: 'insideLeft', fontSize: 12, fill: '#374151' }} />
+                  <Tooltip formatter={(v, n) => [n === 'Daily spend' ? fMoney(v) : Number(v).toFixed(1), n]} labelFormatter={() => ''} />
+                  <Scatter name="Included day" data={scatterIn} dataKey="conversions" fill="#2563eb" onClick={toggleDot} cursor="pointer" isAnimationActive={false} />
+                  <Scatter name="Excluded day" data={scatterOut} dataKey="conversions" fill="#ffffff" stroke="#9ca3af" onClick={toggleDot} cursor="pointer" isAnimationActive={false} />
+                  {fit.ok && <Line data={curve} dataKey="fitted" name="Fitted curve" stroke="#111827" strokeWidth={2} dot={false} isAnimationActive={false} />}
+                  <ReferenceLine x={dailyTarget} stroke="#dc2626" strokeDasharray="4 3" label={{ value: 'Target daily spend', position: 'top', fontSize: 11, fill: '#dc2626' }} />
+                  {fit.ok && <ReferenceDot x={dailyTarget} y={fit.a * Math.pow(dailyTarget, fit.b)} r={6} fill="#dc2626" stroke="#fff" />}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </>
+        )}
+      </Card>
+
+      {/* == projected numbers == */}
+      {ens.ok && periodTotal && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Eyebrow icon={Table2}>Projected numbers</Eyebrow>
+            <div className="flex items-center gap-2">
+              {[['week', 'Weekly'], ['month', 'Monthly']].map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setPeriodMode(k)} className={`rounded-md border px-3 py-1 text-sm ${periodMode === k ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>
+              ))}
+              <button type="button" onClick={copyTable} className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50">
+                {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copied' : 'Copy table'}
+              </button>
+            </div>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead><tr className="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500">{PERIOD_HEAD.map((h, k) => <th key={h} className={`py-2 pr-3 ${k > 0 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+              <tbody>
+                {periods.map(r => <tr key={r.start} className="border-b border-gray-100">{periodCells(r).map((c, k) => <td key={k} className={`py-1.5 pr-3 ${k > 0 ? 'text-right' : ''}`}>{c}</td>)}</tr>)}
+                <tr className="font-semibold">{totalCells(periodTotal).map((c, k) => <td key={k} className={`py-2 pr-3 ${k > 0 ? 'text-right' : ''}`}>{c}</td>)}</tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-xs text-gray-500">Conversions, revenue, CPA and ROAS are the consensus forecast. Floor to ceiling is the lowest and highest model in each period. Spend is the target budget spread evenly by day. Copy table pastes straight into Google Sheets, Excel, Docs, or a slide table.</p>
+        </Card>
+      )}
+
+      {/* == model table == */}
+      <Card>
+        <Eyebrow icon={Layers}>Model breakdown and weighting</Eyebrow>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500">
+                <th className="py-2 pr-3">Model</th><th className="py-2 pr-3 text-right">Conversions</th><th className="py-2 pr-3 text-right">Revenue</th>
+                <th className="py-2 pr-3 text-right">CPA</th><th className="py-2 pr-3 text-right">ROAS</th><th className="py-2 pr-3">Weight<J /></th><th className="py-2">Active</th>
+              </tr>
+            </thead>
+            <tbody>
+              {models.map(m => {
+                const r = m.result, st = settings[m.key];
+                return (
+                  <tr key={m.key} className={`border-b border-gray-100 ${st.active ? '' : 'opacity-50'}`}>
+                    <td className="py-2 pr-3"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: m.color }} />{m.name}{(m.key === 'A' || m.key === 'C') && sigOf(m.key) && !sigOf(m.key).significant && r.ok && <span title="The data doesn't clear the standard 95% confidence level. See How reliable is this forecast? below." className="ml-2 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">Low confidence: {Math.floor(sigOf(m.key).confidence * 100)}% (95% standard)</span>}{!r.ok && <p className="text-xs text-red-700">{r.reason}</p>}</td>
+                    <td className="py-2 pr-3 text-right">{fInt(r.totalConv)}</td>
+                    <td className="py-2 pr-3 text-right">{fMoney(r.totalRev)}</td>
+                    <td className="py-2 pr-3 text-right">{r.ok ? fMoney2(budget / r.totalConv) : 'n/a'}</td>
+                    <td className="py-2 pr-3 text-right">{r.ok ? fX(r.totalRev / budget) : 'n/a'}</td>
+                    <td className="py-2 pr-3"><div className="flex items-center gap-2"><input type="range" min={0} max={100} value={st.weight} onChange={e => setModel(m.key, { weight: Number(e.target.value) })} className="w-28 accent-blue-600" aria-label={`${m.short} weight`} /><span className="w-10 text-right">{st.weight}%</span></div></td>
+                    <td className="py-2"><input type="checkbox" checked={st.active} onChange={e => setModel(m.key, { active: e.target.checked })} className="h-4 w-4 accent-blue-600" aria-label={`${m.short} active`} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-xs text-gray-500">Weights are normalized across active models, so they do not need to add up to 100%. Every model converts conversions to revenue with the trailing 30-day AOV ({fMoney2(funnel.aov)}).</p>
+        <details className="group mt-4 rounded-md border border-gray-200">
+          <summary className="flex cursor-pointer list-none items-center justify-between bg-gray-50 px-4 py-2.5 text-sm font-medium text-gray-900">
+            <span>How reliable is this forecast?</span>
+            <ChevronDown size={16} className="transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-3 px-4 py-3 text-sm leading-relaxed text-gray-700">
+            <p>Every range below is a 95% range: the values your data supports, given how noisy it is. A narrow range means the data pins the number down. A wide range means treat the number as rough.</p>
+            <p>Models A and C also get a significance check: is the effect (the spend curve, the trend) really there, or could it be noise? Models B and D estimate rates, so they get a range only.</p>
+            <div>
+              <p className="font-semibold text-gray-900">A. Diminishing returns curve</p>
+              {fit.ok && fit.test ? (
+                <>
+                  <p>Curve exponent b = {fit.b.toFixed(3)}, 95% range {fit.test.ci[0].toFixed(3)} to {fit.test.ci[1].toFixed(3)}.</p>
+                  <p>{fit.test.significant ? 'Significant at 95%: spend and conversions move together in this data.' : `Not significant at 95%. The link between spend and conversions shows up at ${Math.floor(fit.test.confidence * 100)}% confidence.`}</p>
+                  {results.A.ok && results.A.range && <p>Projected conversions: {fInt(results.A.totalConv)}, 95% range {fInt(results.A.range[0])} to {fInt(results.A.range[1])}.</p>}
+                </>
+              ) : <p>No range: {fit.ok ? 'not enough days in the fit.' : fit.reason}</p>}
+            </div>
+            <div>
+              <p className="font-semibold text-gray-900">B. Bottom-up funnel</p>
+              {results.B.ok && results.B.range ? (
+                <p>Based on {fInt(results.B.k)} conversions in the trailing 30 days. CVR {fPct(funnel.cvr)}, 95% range {fPct(results.B.cvrRange[0])} to {fPct(results.B.cvrRange[1])}. Projected conversions: {fInt(results.B.totalConv)}, 95% range {fInt(results.B.range[0])} to {fInt(results.B.range[1])}.</p>
+              ) : <p>No range: {results.B.ok ? 'no conversions in the trailing 30 days.' : results.B.reason}</p>}
+            </div>
+            <div>
+              <p className="font-semibold text-gray-900">C. Seasonality + trend</p>
+              {!partial && seas.ok && seas.test ? (
+                <p>Trend: {seas.slope >= 0 ? '+' : ''}{seas.slope.toFixed(3)} conversions/day per day, 95% range {seas.test.ci[0].toFixed(3)} to {seas.test.ci[1].toFixed(3)}. {seas.test.significant ? 'Significant at 95%: the trend is real in this data.' : `Not significant at 95%. The trend shows up at ${Math.floor(seas.test.confidence * 100)}% confidence, so it may be noise.`}{results.C.ok && results.C.range && ` Projected conversions: ${fInt(results.C.totalConv)}, 95% range ${fInt(results.C.range[0])} to ${fInt(results.C.range[1])}.`}</p>
+              ) : <p>No range: {results.C.ok ? 'not enough data.' : results.C.reason}</p>}
+            </div>
+            <div>
+              <p className="font-semibold text-gray-900">D. Trailing pace anchor</p>
+              {results.D.ok ? (
+                <p>Based on {fInt(results.D.k14)} conversions in the last 14 days and {fInt(results.D.k30)} in the last 30. CPA after penalty {fMoney2(results.D.cpa)}, approximate 95% range {fMoney2(results.D.cpaRange[0])} to {fMoney2(results.D.cpaRange[1])}. Projected conversions: {fInt(results.D.totalConv)}, approximate 95% range {fInt(results.D.range[0])} to {fInt(results.D.range[1])}.</p>
+              ) : <p>No range: {results.D.reason}</p>}
+            </div>
+            <p className="text-xs text-gray-500">How these are calculated: Models A and C use the regression's own standard error and a t distribution; Model C's range covers the trend, with the day-of-week pattern held fixed. Models B and D use an exact Poisson interval on the conversion count. Model D's range is approximate because its 14-day and 30-day windows overlap. 95% is the standard convention, not a number derived from your data.</p>
+          </div>
+        </details>
+      </Card>
+
+      {/* == inputs per model + assumptions == */}
+      <Card>
+        <Eyebrow icon={SlidersHorizontal}>Model inputs and editable assumptions</Eyebrow>
+        <p className="mb-4 text-xs text-gray-500">Values marked <J /> are judgment calls with a default, not numbers derived from the data. Change them to match your account.</p>
+        <div className="grid gap-6 md:grid-cols-2">
+          <div className="text-sm">
+            <p className="font-semibold">B. Trailing 30-day funnel ({funnel.days} days)</p>
+            <p className="text-gray-700">CPM {fMoney2(funnel.cpm)} · CTR {fPct(funnel.ctr)} · CVR {fPct(funnel.cvr)} · AOV {fMoney2(funnel.aov)}</p>
+            {results.B.ok && <p className="text-gray-500">After stress test: CPM {fMoney2(results.B.adjCpm)}, CVR {fPct(results.B.adjCvr)}</p>}
+            <p className="mt-4 font-semibold">D. Trailing CPA</p>
+            {results.D.ok ? (
+              <p className="text-gray-700">14-day {fMoney2(results.D.cpa14)} · 30-day {fMoney2(results.D.cpa30)} · after penalty {fMoney2(results.D.cpa)} (x{results.D.mult.toFixed(4)})</p>
+            ) : <p className="text-red-700">{results.D.reason}</p>}
+            <p className="mt-4 font-semibold">C. Day-of-week index</p>
+            {seas.ok ? (
+              <p className="text-gray-700">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, k) => `${d} ${seas.index[k].toFixed(2)}`).join(' · ')}<br />Trend: {seas.slope >= 0 ? '+' : ''}{seas.slope.toFixed(3)} conversions/day per day</p>
+            ) : <p className="text-red-700">{seas.reason}</p>}
+          </div>
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm font-semibold">C. Budget elasticity<J /></p>
+              <label className="mt-1 flex items-center gap-2 text-sm"><input type="checkbox" checked={useFitB} onChange={e => setUseFitB(e.target.checked)} className="accent-blue-600" /> Use Model A exponent (b = {fit.ok ? fit.b.toFixed(3) : 'n/a'})</label>
+              {!useFitB && <SliderRow label="Custom elasticity (1.0 = fully proportional)" value={customElasticity} min={0} max={1.5} step={0.01} onChange={setCustomElasticity} display={customElasticity.toFixed(2)} />}
+            </div>
+            <SliderRow label="D. Weight on 14-day CPA (rest on 30-day)" extra={<J />} value={weight14} min={0} max={100} step={5} onChange={setWeight14} display={`${weight14}%`} />
+            <SliderRow label="D. CPA penalty per budget step" extra={<J />} value={penalty} min={0} max={25} step={0.5} onChange={setPenalty} display={`${penalty}%`} />
+            <SliderRow label="D. Budget step size" extra={<J />} value={step} min={5} max={50} step={5} onChange={setStep} display={`${step}%`} />
+            <p className="text-xs text-gray-500">The penalty applies to budget increases only. A budget cut keeps the trailing CPA.<J /></p>
+          </div>
+        </div>
+      </Card>
+      </>)}
+    </div>
+  );
+}

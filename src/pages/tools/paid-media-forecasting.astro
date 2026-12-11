@@ -1,0 +1,100 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import PaidMediaForecast from '../../components/tools/PaidMediaForecast.jsx';
+
+// subheading: Javier's copy. description: DRAFT, Javier to replace.
+const subheading = 'Model ad spend, CPA, and ROAS ranges across 4 proven forecasting methods. 100% of the data stays in your browser.';
+const description = 'Test a new paid media budget against four independent models and see the floor, consensus, and ceiling instead of a single number.';
+
+const softwareSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Paid Media Forecasting Tool for Marketers',
+  description,
+  applicationCategory: 'BusinessApplication',
+  operatingSystem: 'Web',
+  url: 'https://jjcruzgalera.com/tools/paid-media-forecasting',
+  author: {
+    '@type': 'Person',
+    name: 'Javier Cruz Galera',
+    url: 'https://jjcruzgalera.com',
+  },
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
+---
+
+<BaseLayout
+  title="Paid Media Forecasting Tool for Marketers"
+  description={description}
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
+  </Fragment>
+  <article class="max-w-5xl mx-auto px-6 py-20">
+    <header class="mb-10">
+      <p class="text-blue-600 font-medium text-sm tracking-wide uppercase mb-3">Tools</p>
+      <h1 class="text-4xl font-bold text-gray-900 leading-tight mb-4">
+        Paid Media Forecasting Tool for Marketers
+      </h1>
+      <h2 class="text-xl font-normal text-gray-700 leading-snug mb-4">
+        {subheading}
+      </h2>
+      <p class="text-gray-600 leading-relaxed">
+        {description}
+      </p>
+    </header>
+
+    <figure class="hidden sm:block relative mx-auto mb-10 w-[70%] rounded-lg border border-gray-200 overflow-hidden">
+      <video
+        id="pmf-demo"
+        class="block w-full h-auto"
+        src="/videos/paid-media-forecasting-demo.mp4"
+        poster="/videos/paid-media-forecasting-demo-poster.jpg"
+        width="1200"
+        height="718"
+        muted
+        loop
+        playsinline
+        preload="metadata"
+        aria-label="Demo: loading the Syncflow sample, then the forecast cards, the trajectory chart, and the scatter plot curve fit"
+      ></video>
+      <span class="absolute bottom-3 right-3 rounded bg-gray-900/75 px-2 py-0.5 text-xs font-medium text-white pointer-events-none">Preview</span>
+      <button
+        id="pmf-demo-toggle"
+        type="button"
+        aria-label="Pause demo"
+        class="absolute top-3 right-3 flex h-10 w-10 items-center justify-center rounded-full bg-gray-900/75 text-white hover:bg-gray-900"
+      >
+        <svg data-icon="pause" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12" fill="currentColor" /><rect x="8.5" y="1" width="3.5" height="12" fill="currentColor" /></svg>
+        <svg data-icon="play" class="hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1l10 6-10 6z" fill="currentColor" /></svg>
+      </button>
+    </figure>
+
+    <script>
+      const video = document.getElementById('pmf-demo') as HTMLVideoElement | null;
+      const btn = document.getElementById('pmf-demo-toggle');
+      if (video && btn) {
+        const pauseIcon = btn.querySelector('[data-icon="pause"]');
+        const playIcon = btn.querySelector('[data-icon="play"]');
+        const sync = () => {
+          const paused = video.paused;
+          pauseIcon?.classList.toggle('hidden', paused);
+          playIcon?.classList.toggle('hidden', !paused);
+          btn.setAttribute('aria-label', paused ? 'Play demo' : 'Pause demo');
+        };
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!reduce) video.play().catch(sync);
+        video.addEventListener('play', sync);
+        video.addEventListener('pause', sync);
+        btn.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
+        sync();
+      }
+    </script>
+
+    <PaidMediaForecast client:load />
+  </article>
+</BaseLayout>
