@@ -4,11 +4,11 @@ import {
   Tooltip, Legend, ReferenceLine, ReferenceDot,
 } from 'recharts';
 import {
-  Upload, TrendingUp, Target, AlertTriangle, Clock, ChevronDown, Copy, Check, Table2, Layers, SlidersHorizontal,
+  Upload, TrendingUp, Target, AlertTriangle, Clock, Copy, Check, Table2, Layers, SlidersHorizontal,
 } from 'lucide-react';
 import {
   parseCsv, qaReport, MIN_DAYS, channelsOf, dailySeries, dailyPace, funnelAverages, futureDates,
-  weeklyView, periodRange, periodTable, fitPower, modelA, modelB, seasonality, modelC, modelD, ensemble, isNum, HORIZONS, ALL, REQUIRED_COLS, OPTIONAL_COLS,
+  weeklyView, periodTable, fitPower, modelA, modelB, seasonality, modelC, modelD, ensemble, isNum, HORIZONS, ALL, REQUIRED_COLS, OPTIONAL_COLS,
 } from './paidMediaForecastMath.js';
 
 // Paid Media Forecasting Tool
@@ -65,6 +65,37 @@ const fX = v => (isNum(v) ? v.toFixed(2) + 'x' : 'n/a');
 const fPct = v => (isNum(v) ? (v * 100).toFixed(2) + '%' : 'n/a');
 const fSigned = v => (v > 0 ? '+' : '') + v + '%';
 
+// Accordion: same markup and styles as the one on /tools/noise-vs-signal, so the two pages match.
+function AccChevron({ open }) {
+  return (
+    <svg width="10" height="10" viewBox="0 0 12 12" style={{ flexShrink: 0, transform: open ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.15s ease' }}>
+      <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Accordion({ title, teaser, children, marginTop = 12 }) {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <div style={{ border: '1px solid #e5e7eb', borderRadius: 6, overflow: 'hidden', marginTop }}>
+      <button
+        type="button"
+        onClick={() => setIsOpen(o => !o)}
+        aria-expanded={isOpen}
+        style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, background: '#f8f8f7', border: 'none', padding: '12px 16px', fontSize: 13, fontWeight: 600, color: '#1a1a19', cursor: 'pointer', textAlign: 'left' }}
+      >
+        <span>
+          <span style={{ display: 'block' }}>{title}</span>
+          {teaser && !isOpen && <span style={{ display: 'block', marginTop: 3, fontSize: 12, fontWeight: 400, fontStyle: 'italic', color: '#6b7280' }}>{teaser}</span>}
+        </span>
+        <AccChevron open={isOpen} />
+      </button>
+      {/* Always rendered so the text is in the page HTML for search engines; hidden when closed. */}
+      <div hidden={!isOpen} style={{ padding: '14px 16px', fontSize: 13, color: '#4b5563', lineHeight: 1.7 }}>{children}</div>
+    </div>
+  );
+}
+
 // Primary conversion labels and the cost metric each one maps to. A custom label gets "Cost per {label}".
 const CONV_LABELS = ['Conversions', 'Leads', 'Purchases', 'Sign-ups'];
 const COST_LABELS = { Conversions: 'CPA', Leads: 'CPL', Purchases: 'Cost per purchase', 'Sign-ups': 'Cost per sign-up' };
@@ -90,7 +121,7 @@ function BlendNote() {
   return (
     <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Why I don't blend channels in the math</p>
-      <p className="mt-2 text-sm text-gray-800">I evaluate channels separately, not blended. You wouldn't lump email in with paid media, and the same logic applies here. Think of your mix like an orchestra: each instrument plays its own role, and they build on each other instead of competing for the same solo.</p>
+      <p className="mt-2 text-sm text-gray-800">Channels should be evaluated separately, not blended. You wouldn't lump Content Syndication in with Google Search, and the same logic applies here. Think of your mix like an orchestra: each instrument plays its own role, and they build on each other instead of competing for the same solo.</p>
     </div>
   );
 }
@@ -164,7 +195,7 @@ export default function PaidMediaForecast() {
   const [settings, setSettings] = useState(DEFAULT_WEIGHTS);
   const [excluded, setExcluded] = useState(() => new Set());
   useEffect(() => { setExcluded(new Set()); }, [rows, channel]);
-  const [tab, setTab] = useState('trajectory');
+  const [tab, setTab] = useState('scatter');
 
   const dailyTarget = horizon > 0 ? budget / horizon : 0;
   const funnel = useMemo(() => funnelAverages(series), [series]);
@@ -204,30 +235,6 @@ export default function PaidMediaForecast() {
   }, [series, horizon, results, settings, ens]);
   const firstForecastLabel = trajectoryData.rows.find(r => !isNum(r.actual))?.label;
 
-  // By model: same weeks as the main chart, one series per model with its own 95% range per week.
-  const byModel = useMemo(() => {
-    const rows = trajectoryData.rows;
-    const nActual = rows.filter(r => isNum(r.actual)).length;
-    let yMax = 0;
-    const charts = MODELS.map(m => {
-      const r = results[m.key];
-      if (!r.ok) return { ...m, ok: false, reason: r.reason };
-      const data = rows.map((row, k) => {
-        if (isNum(row.actual)) { yMax = Math.max(yMax, row.actual); return { label: row.label, actual: row.actual }; }
-        const i = (k - nActual) * 7;
-        const v = r.daily.slice(i, i + 7).reduce((a, b) => a + b, 0);
-        const band = periodRange(r, i, 7);
-        yMax = Math.max(yMax, v, band ? band[1] : 0);
-        return { label: row.label, forecast: v, band: band || undefined };
-      });
-      const last = data[nActual - 1];
-      if (last) { last.forecast = last.actual; last.band = [last.actual, last.actual]; }
-      return { ...m, ok: true, data };
-    });
-    // Round the shared axis top up to a clean step so the tick labels read cleanly.
-    const raw = yMax * 1.05, step = raw > 1000 ? 250 : raw > 200 ? 50 : raw > 50 ? 10 : 5;
-    return { charts, yMax: Math.max(step, Math.ceil(raw / step) * step) };
-  }, [trajectoryData, results]);
 
   // Projected numbers table (weekly or monthly), for copying into a deck or doc.
   const [periodMode, setPeriodMode] = useState('week');
@@ -506,6 +513,16 @@ export default function PaidMediaForecast() {
         </div>
       </Card>
 
+      {/* == organic seasonality guidance (closed by default) == */}
+      <Accordion title="When should you factor in organic traffic fluctuations?">
+        <p style={{ margin: '0 0 10px' }}>This tool projects forward from your paid media baseline, so it doesn't automatically apply seasonal swings. You should manually compare this forecast against last year's organic search traffic when:</p>
+        <ul style={{ margin: 0, paddingLeft: 20, listStyleType: 'disc' }}>
+          <li style={{ marginBottom: 6 }}><b>You have less than a year of paid data:</b> If you recently launched or paused campaigns, your non-branded organic traffic is often the cleanest proxy for natural category demand.</li>
+          <li style={{ marginBottom: 6 }}><b>You're planning around major seasonal peaks:</b> Use last year's month-over-month organic traffic changes (like Q4 holidays or back-to-school spikes) to sanity-check whether your projected volume is too conservative or aggressive.</li>
+          <li><b>Your paid conversions track closely with search intent:</b> This works best for high-intent Search campaigns, and is less reliable for top-of-funnel Paid Social where creative fatigue and auction CPMs drive performance.</li>
+        </ul>
+      </Accordion>
+
       {/* == KPIs == */}
       {warnings.map(w => <p key={w} className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{w}</p>)}
       {ens.ok ? (
@@ -541,7 +558,7 @@ export default function PaidMediaForecast() {
       {/* == charts == */}
       <Card>
         <div className="mb-4 flex gap-2 border-b border-gray-200">
-          {[['trajectory', 'Ensemble range and trajectory'], ['bymodel', 'By model'], ['scatter', 'Scatter plot and curve fitter']].map(([k, l]) => (
+          {[['scatter', 'Spend curve & outliers'], ['trajectory', 'Weekly forecast trajectory']].map(([k, l]) => (
             <button key={k} type="button" onClick={() => setTab(k)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === k ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{l}</button>
           ))}
         </div>
@@ -565,35 +582,6 @@ export default function PaidMediaForecast() {
                   <Line dataKey="consensus" name="Consensus" stroke="#111827" strokeWidth={3} dot={{ r: 2.5 }} isAnimationActive={false} />
                 </ComposedChart>
               </ResponsiveContainer>
-            </div>
-          </>
-        ) : tab === 'bymodel' ? (
-          <>
-            <p className="mb-3 text-xs text-gray-500">Weekly {convLower} for each model on its own, all on the same scale. Gray = actuals. The shaded band is that model's 95% range: narrow means the data pins it down, wide means treat it as rough. Full weeks only, like the main chart.</p>
-            <div className="grid gap-4 md:grid-cols-2">
-              {byModel.charts.map(m => (
-                <div key={m.key} className="rounded-lg border border-gray-200 p-3">
-                  <p className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: m.color }} />{m.name}
-                    {sigOf(m.key) && !sigOf(m.key).significant && m.ok && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">Low confidence: {Math.floor(sigOf(m.key).confidence * 100)}% (95% standard)</span>}
-                    {!settings[m.key].active && <span className="text-xs font-normal text-gray-500">(off in the blend)</span>}
-                  </p>
-                  {m.ok ? (
-                    <div className="h-48 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <ComposedChart data={m.data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                          <CartesianGrid stroke="#e5e7eb" vertical={false} />
-                          <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#6b7280' }} interval="preserveStartEnd" minTickGap={12} />
-                          <YAxis domain={[0, byModel.yMax]} tick={{ fontSize: 10, fill: '#6b7280' }} width={40} />
-                          <Tooltip content={<WeeklyTip />} />
-                          <Area dataKey="band" name="95% range" fill={m.color} fillOpacity={0.15} stroke="none" isAnimationActive={false} />
-                          <Line dataKey="actual" name="Actual" stroke="#9ca3af" strokeWidth={2} dot={false} isAnimationActive={false} />
-                          <Line dataKey="forecast" name={m.short} stroke={m.color} strokeWidth={2.5} dot={false} isAnimationActive={false} />
-                        </ComposedChart>
-                      </ResponsiveContainer>
-                    </div>
-                  ) : <p className="py-8 text-center text-sm text-red-700">{m.reason}</p>}
-                </div>
-              ))}
             </div>
           </>
         ) : (
@@ -666,13 +654,8 @@ export default function PaidMediaForecast() {
       )}
 
       {/* == advanced: model methodology and weights (closed by default) == */}
-      <Card>
-        <details className="group">
-          <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-gray-900">
-            <span className="flex items-center gap-1.5"><Layers size={16} className="text-blue-600" />Advanced: Model methodology & weights</span>
-            <ChevronDown size={16} className="transition-transform group-open:rotate-180" />
-          </summary>
-          <div className="mt-4">
+      <Accordion title="Advanced: Model methodology & weights" marginTop={24}>
+          <div>
             <p className="mb-4 text-xs text-gray-500">These defaults are judgment calls, not numbers derived from your data: the model weights (25% each), the Model D penalty (5% for every 20% budget increase, applied to increases only), the 50/50 blend of 14-day and 30-day {costLabel}, and the custom budget elasticity for Model C. Change them to match your account.</p>
 
             <p className="mb-2 text-sm font-semibold text-gray-900">Model breakdown and weighting</p>
@@ -704,12 +687,8 @@ export default function PaidMediaForecast() {
             </div>
             <p className="mt-2 text-xs text-gray-500">Weights are normalized across active models, so they do not need to add up to 100%.{hasRevenue && ` Every model converts ${convLower} to revenue with the trailing 30-day AOV (${fMoney2(funnel.aov)}).`}</p>
 
-            <details className="group/rel mt-4 rounded-md border border-gray-200">
-              <summary className="flex cursor-pointer list-none items-center justify-between bg-gray-50 px-4 py-2.5 text-sm font-medium text-gray-900">
-                <span>How reliable is this forecast?</span>
-                <ChevronDown size={16} className="transition-transform group-open/rel:rotate-180" />
-              </summary>
-              <div className="space-y-3 px-4 py-3 text-sm leading-relaxed text-gray-700">
+            <Accordion title="How reliable is this forecast?" marginTop={16}>
+              <div className="space-y-3">
                 <p>Every range below is a 95% range: the values your data supports, given how noisy it is. A narrow range means the data pins the number down. A wide range means treat the number as rough.</p>
                 <p>Models A and C also get a significance check: is the effect (the spend curve, the trend) really there, or could it be noise? Models B and D estimate rates, so they get a range only.</p>
                 <div>
@@ -742,7 +721,7 @@ export default function PaidMediaForecast() {
                 </div>
                 <p className="text-xs text-gray-500">How these are calculated: Models A and C use the regression's own standard error and a t distribution; Model C's range covers the trend, with the day-of-week pattern held fixed. Models B and D use an exact Poisson interval on the {convLower} count. Model D's range is approximate because its 14-day and 30-day windows overlap. 95% is the standard convention, not a number derived from your data.</p>
               </div>
-            </details>
+            </Accordion>
 
             <p className="mb-3 mt-6 text-sm font-semibold text-gray-900">Model inputs and editable assumptions</p>
             <div className="grid gap-6 md:grid-cols-2">
@@ -772,8 +751,7 @@ export default function PaidMediaForecast() {
               </div>
             </div>
           </div>
-        </details>
-      </Card>
+      </Accordion>
       </>)}
     </div>
   );
