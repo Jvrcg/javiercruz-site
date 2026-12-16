@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import {
   parseCsv, qaReport, MIN_DAYS, channelsOf, dailySeries, dailyPace, funnelAverages, futureDates,
-  weeklyView, periodRange, periodTable, fitPower, modelA, modelB, seasonality, modelC, modelD, ensemble, isNum, HORIZONS, ALL, REQUIRED_COLS,
+  weeklyView, periodRange, periodTable, fitPower, modelA, modelB, seasonality, modelC, modelD, ensemble, isNum, HORIZONS, ALL, REQUIRED_COLS, OPTIONAL_COLS,
 } from './paidMediaForecastMath.js';
 
 // Paid Media Forecasting Tool
@@ -102,6 +102,8 @@ export default function PaidMediaForecast() {
   const [error, setError] = useState('');
   const [notes, setNotes] = useState([]);
   const [qa, setQa] = useState([]);
+  // Optional columns present in the loaded file (clicks, impressions, revenue, channel).
+  const [cols, setCols] = useState({ clicks: true, impressions: true, revenue: true, channel: true });
   const [pending, setPending] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const channels = useMemo(() => (rows ? channelsOf(rows) : []), [rows]);
@@ -173,10 +175,11 @@ export default function PaidMediaForecast() {
 
   const results = useMemo(() => ({
     A: modelA({ fit, dailyTarget, horizon, aov }),
-    B: modelB({ funnel, budget, horizon, costLever, costChange: costChange / 100, cvrChange: cvrChange / 100 }),
+    B: !cols.clicks ? { ok: false, reason: 'Needs a clicks column in the uploaded file.', totalConv: NaN, totalRev: NaN, daily: [] }
+      : modelB({ funnel, budget, horizon, costLever, costChange: costChange / 100, cvrChange: cvrChange / 100 }),
     C: partial ? notYet(qaOf(channel)) : modelC({ seas, series, dailyTarget, pace, elasticity, horizon, aov }),
     D: partial ? notYet(qaOf(channel)) : modelD({ series, budget, horizon, pace, dailyTarget, weight14: weight14 / 100, penalty: penalty / 100, step: step / 100, aov }),
-  }), [fit, dailyTarget, horizon, aov, funnel, budget, costLever, costChange, cvrChange, seas, series, pace, elasticity, weight14, penalty, step, partial, channel, qa]);
+  }), [cols, fit, dailyTarget, horizon, aov, funnel, budget, costLever, costChange, cvrChange, seas, series, pace, elasticity, weight14, penalty, step, partial, channel, qa]);
 
   const models = MODELS.map(m => ({ ...m, result: results[m.key] }));
   // Significance applies to Models A (spend curve) and C (trend) only. B and D estimate rates: precision, not significance.
@@ -289,7 +292,8 @@ export default function PaidMediaForecast() {
     const n = [];
     if (p.badRows.length) n.push(`Skipped ${p.badRows.length} row(s) we couldn't read (bad date, text, or a negative number): row ${p.badRows.slice(0, 5).join(', ')}${p.badRows.length > 5 ? ', ...' : ''}.`);
     if (p.dupes) n.push(`${p.dupes} row(s) repeated a date and channel already in the file. We added them together.`);
-    setRows(p.rows); setSource(name); setQa(report); setNotes(n); setPending(null);
+    setRows(p.rows); setSource(name); setQa(report); setNotes(n); setPending(null); setCols(p.columns);
+    if (!p.columns.impressions) setCostLever('cpc');
     setNewChoice({}); setIncludeNewInAll(false);
     setChannel((usable[0] || report[0]).channel);
   }
@@ -337,7 +341,7 @@ export default function PaidMediaForecast() {
       <Card className="mt-0">
         <Eyebrow icon={Layers}>Step 1</Eyebrow>
         <h3 className="mb-2 text-lg font-semibold">Prepare your data</h3>
-        <p className="text-xs text-gray-500">Columns: {REQUIRED_COLS.join(', ')}, plus channel (recommended). One row per day per channel, at least {MIN_DAYS} days.</p>
+        <p className="text-xs text-gray-500">Required: {REQUIRED_COLS.join(', ')} (at least {MIN_DAYS} days of data).<br />Optional: {OPTIONAL_COLS.join(', ')} (one row per day per channel).</p>
         <p className="mt-1.5"><button type="button" onClick={downloadTemplate} className="text-sm text-blue-600 underline">Download template</button></p>
         <hr className="my-4 border-gray-200" />
         <Eyebrow icon={Upload}>Step 2</Eyebrow>
@@ -373,7 +377,7 @@ export default function PaidMediaForecast() {
                       <td className={`py-1 pr-2 ${r.missingDays ? 'text-amber-800' : ''}`}>{r.missingDays}</td>
                       <td className={`py-1 pr-2 ${r.zeroSpend ? 'text-amber-800' : ''}`}>{r.zeroSpend}</td>
                       <td className={`py-1 pr-2 ${r.zeroConv ? 'text-amber-800' : ''}`}>{r.zeroConv}</td>
-                      <td className={`py-1 ${r.clicksOverImpr ? 'text-red-700' : ''}`}>{r.clicksOverImpr}</td>
+                      <td className={`py-1 ${cols.clicks && cols.impressions && r.clicksOverImpr ? 'text-red-700' : ''}`}>{cols.clicks && cols.impressions ? r.clicksOverImpr : 'n/a'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -469,13 +473,17 @@ export default function PaidMediaForecast() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium">Funnel stress test (Model B)</p>
-              <select value={costLever} onChange={e => { setCostLever(e.target.value); setCostChange(0); }} aria-label="Cost lever" className="rounded-md border border-gray-300 bg-white px-2 py-1 text-sm">
-                <option value="cpc">CPC</option>
-                <option value="cpm">CPM</option>
-              </select>
+              {cols.clicks && (
+                <select value={costLever} onChange={e => { setCostLever(e.target.value); setCostChange(0); }} aria-label="Cost lever" className="rounded-md border border-gray-300 bg-white px-2 py-1 text-sm">
+                  <option value="cpc">CPC</option>
+                  <option value="cpm" disabled={!cols.impressions}>{cols.impressions ? 'CPM' : 'CPM (needs impressions)'}</option>
+                </select>
+              )}
             </div>
-            <SliderRow label={`Expected ${costLever.toUpperCase()} change`} value={costChange} min={-50} max={50} step={1} onChange={setCostChange} display={fSigned(costChange)} />
-            <SliderRow label="Expected CVR change" value={cvrChange} min={-50} max={50} step={1} onChange={setCvrChange} display={fSigned(cvrChange)} />
+            {cols.clicks ? (<>
+              <SliderRow label={`Expected ${costLever.toUpperCase()} change`} value={costChange} min={-50} max={50} step={1} onChange={setCostChange} display={fSigned(costChange)} />
+              <SliderRow label="Expected CVR change" value={cvrChange} min={-50} max={50} step={1} onChange={setCvrChange} display={fSigned(cvrChange)} />
+            </>) : <p className="text-sm text-gray-500">Model B needs a clicks column. Add one to your file to use the funnel stress test.</p>}
           </div>
         </div>
         <div className="mt-5 border-t border-gray-100 pt-4 text-sm">

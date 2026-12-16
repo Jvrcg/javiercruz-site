@@ -2,7 +2,10 @@
 // Every model returns { ok, reason, totalConv, totalRev, daily[] } so the UI can
 // drop a model that cannot be computed instead of showing NaN.
 
-export const REQUIRED_COLS = ['date', 'spend', 'impressions', 'clicks', 'conversions', 'revenue'];
+// Required to run any model. The optional columns unlock Model B (clicks, impressions), revenue and ROAS, and the channel filter.
+export const REQUIRED_COLS = ['date', 'spend', 'conversions'];
+export const OPTIONAL_COLS = ['clicks', 'impressions', 'revenue', 'channel'];
+const NUM_COLS = ['spend', 'impressions', 'clicks', 'conversions', 'revenue'];
 export const HORIZONS = [14, 30, 60, 90, 365];
 export const DOW_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const ALL = '__all__';
@@ -63,26 +66,28 @@ export function parseCsv(text) {
   if (lines.length < 2) return { rows: [], errors: ['The file has no data rows.'] };
   const header = splitCsvLine(lines[0]).map(h => h.toLowerCase().replace(/[^a-z]/g, ''));
   const idx = {};
-  for (const col of [...REQUIRED_COLS, 'channel']) idx[col] = header.indexOf(col);
+  for (const col of [...REQUIRED_COLS, ...OPTIONAL_COLS]) idx[col] = header.indexOf(col);
   const missing = REQUIRED_COLS.filter(c => idx[c] < 0);
-  if (missing.length) return { rows: [], errors: [`Missing column(s): ${missing.join(', ')}. Expected: ${REQUIRED_COLS.join(', ')} (channel optional).`] };
+  if (missing.length) return { rows: [], errors: [`Missing column(s): ${missing.join(', ')}. Required: ${REQUIRED_COLS.join(', ')}. Optional: ${OPTIONAL_COLS.join(', ')}.`] };
+  // Which optional columns the file has. A missing numeric column reads as 0 on every row.
+  const columns = Object.fromEntries(OPTIONAL_COLS.map(c => [c, idx[c] >= 0]));
 
   const map = new Map(); const errors = []; const badRows = []; let dupes = 0;
   for (let i = 1; i < lines.length; i++) {
     const cells = splitCsvLine(lines[i]);
     const date = parseDate(cells[idx.date]);
     const vals = {};
-    for (const c of REQUIRED_COLS.slice(1)) vals[c] = parseNumber(cells[idx[c]]);
+    for (const c of NUM_COLS) vals[c] = idx[c] >= 0 ? parseNumber(cells[idx[c]]) : 0;
     if (!date || Object.values(vals).some(v => !Number.isFinite(v) || v < 0)) { badRows.push(i + 1); continue; }
     const channel = idx.channel >= 0 && cells[idx.channel] ? cells[idx.channel] : 'All data';
     const key = `${date}|${channel}`;
     if (map.has(key)) dupes++;
     const prev = map.get(key) || { date, channel, spend: 0, impressions: 0, clicks: 0, conversions: 0, revenue: 0 };
-    for (const c of REQUIRED_COLS.slice(1)) prev[c] += vals[c];
+    for (const c of NUM_COLS) prev[c] += vals[c];
     map.set(key, prev);
   }
   const rows = [...map.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  return { rows, errors, badRows, dupes };
+  return { rows, errors, badRows, dupes, columns };
 }
 
 export const channelsOf = rows => [...new Set(rows.map(r => r.channel))];
