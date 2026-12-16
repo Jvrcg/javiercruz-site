@@ -511,15 +511,16 @@ export default function PaidMediaForecast() {
             </div>
           )}
         </div>
+        <p className="mt-4 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs leading-relaxed text-gray-600"><b className="text-gray-800">Tip for leadership decks:</b> Run three scenarios and click Copy table after each to compare side-by-side: (1) Minimum spend for your conservative floor, (2) Flat spend matched to your prior period as a baseline, and (3) +X% growth spend to show expected lift alongside diminishing returns.</p>
       </Card>
 
       {/* == organic seasonality guidance (closed by default) == */}
       <Accordion title="When should you factor in organic traffic fluctuations?">
-        <p style={{ margin: '0 0 10px' }}>This tool projects forward from your paid media baseline, so it doesn't automatically apply seasonal swings. You should manually compare this forecast against last year's organic search traffic when:</p>
+        <p style={{ margin: '0 0 10px' }}>This tool projects forward from your paid media baseline, meaning you will need to manually adjust projections according to last year’s organic fluctuations. You should compare them when:</p>
         <ul style={{ margin: 0, paddingLeft: 20, listStyleType: 'disc' }}>
-          <li style={{ marginBottom: 6 }}><b>You have less than a year of paid data:</b> If you recently launched or paused campaigns, your non-branded organic traffic is often the cleanest proxy for natural category demand.</li>
-          <li style={{ marginBottom: 6 }}><b>You're planning around major seasonal peaks:</b> Use last year's month-over-month organic traffic changes (like Q4 holidays or back-to-school spikes) to sanity-check whether your projected volume is too conservative or aggressive.</li>
-          <li><b>Your paid conversions track closely with search intent:</b> This works best for high-intent Search campaigns, and is less reliable for top-of-funnel Paid Social where creative fatigue and auction CPMs drive performance.</li>
+          <li style={{ marginBottom: 6 }}><b>You have less than a year of paid data:</b> If you recently launched or paused campaigns, your non-branded organic traffic is often the cleanest indicator of natural demand.</li>
+          <li style={{ marginBottom: 6 }}><b>You're planning around major seasonal peaks:</b> Use last year's month-over-month organic traffic changes (like Q4 holidays or back-to-school spikes) to sanity-check whether your projected volume is too conservative or aggressive. And yes, even B2B experiences seasonality!</li>
+          <li><b>Your paid conversions track closely with search intent:</b> This works best for high-intent Search campaigns and is less reliable for top-of-funnel Paid Social (content downloads, etc.) where creative fatigue and auction bids drive performance.</li>
         </ul>
       </Accordion>
 
