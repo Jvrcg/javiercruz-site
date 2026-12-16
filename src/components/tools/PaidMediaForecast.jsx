@@ -459,7 +459,12 @@ export default function PaidMediaForecast() {
                 <button key={h} type="button" onClick={() => setHorizon(h)} className={`rounded-md border px-3 py-1 text-sm ${h === horizon ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{h === 365 ? '1 year' : `${h} days`}</button>
               ))}
             </div>
-            {horizon === 365 && <p className="mt-2 text-xs text-gray-500">Forecasts beyond 90 days don't adjust for annual seasonality.</p>}
+            {horizon === 365 && (
+              // History is the days of data for the selected channel (or every date in the blended series): what the models run on.
+              <p className="mt-2 text-xs text-gray-500">{series.length < 365
+                ? `Based on ${fInt(series.length)} days of data. Annual seasonality (like Q4 spikes) is not factored into this 1-year projection.`
+                : 'Directional estimate only. Forecasts beyond 90 days do not adjust for annual seasonality.'}</p>
+            )}
           </div>
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
