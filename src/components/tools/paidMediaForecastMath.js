@@ -3,7 +3,7 @@
 // drop a model that cannot be computed instead of showing NaN.
 
 export const REQUIRED_COLS = ['date', 'spend', 'impressions', 'clicks', 'conversions', 'revenue'];
-export const HORIZONS = [14, 30, 60, 90];
+export const HORIZONS = [14, 30, 60, 90, 365];
 export const DOW_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const ALL = '__all__';
 // Model C and Model D both need a 14-day window, so 14 days per channel is the floor.
@@ -118,7 +118,7 @@ export function dailyPace(series) {
 export function funnelAverages(series) {
   const t = trailing(series, 30);
   const s = sum(t, d => d.spend), i = sum(t, d => d.impressions), c = sum(t, d => d.clicks), v = sum(t, d => d.conversions), r = sum(t, d => d.revenue);
-  return { cpm: safeDiv(s, i) * 1000, ctr: safeDiv(c, i), cvr: safeDiv(v, c), aov: safeDiv(r, v), days: t.length, conversions: v, clicks: c };
+  return { cpm: safeDiv(s, i) * 1000, cpc: safeDiv(s, c), ctr: safeDiv(c, i), cvr: safeDiv(v, c), aov: safeDiv(r, v), days: t.length, conversions: v, clicks: c };
 }
 
 // Future calendar dates, starting the day after the last date in the data.
@@ -249,18 +249,32 @@ export function modelA({ fit, dailyTarget, horizon, aov }) {
 }
 
 // == Model B: bottom-up funnel ==
-export function modelB({ funnel, budget, horizon, cpmChange, cvrChange }) {
-  const { cpm, ctr, cvr, aov } = funnel;
-  if (![cpm, ctr, cvr].every(isNum) || cpm <= 0) return fail('Trailing 30 days need spend, impressions, clicks and conversions above 0.');
-  const adjCpm = cpm * (1 + cpmChange), adjCvr = cvr * (1 + cvrChange);
-  if (adjCpm <= 0) return fail('Adjusted CPM must stay above 0.');
-  const impressions = (budget / adjCpm) * 1000;
-  const totalConv = impressions * ctr * Math.max(0, adjCvr);
+// costLever 'cpc': clicks = budget / CPC, then clicks x CVR.
+// costLever 'cpm': impressions = budget / CPM x 1000, then x CTR x CVR.
+// With no stress-test change both give the same baseline (budget x trailing conversions / trailing spend);
+// the lever only decides which cost the slider moves.
+export function modelB({ funnel, budget, horizon, costLever = 'cpc', costChange = 0, cvrChange = 0 }) {
+  const { cpm, cpc, ctr, cvr, aov } = funnel;
+  const adjCvr = cvr * (1 + cvrChange);
+  let totalConv, adjCpm = NaN, adjCpc = NaN, impressions = NaN, clicks = NaN;
+  if (costLever === 'cpm') {
+    if (![cpm, ctr, cvr].every(isNum) || cpm <= 0) return fail('Trailing 30 days need spend, impressions, clicks and conversions above 0.');
+    adjCpm = cpm * (1 + costChange);
+    if (adjCpm <= 0) return fail('Adjusted CPM must stay above 0.');
+    impressions = (budget / adjCpm) * 1000;
+    clicks = impressions * ctr;
+  } else {
+    if (![cpc, cvr].every(isNum) || cpc <= 0) return fail('Trailing 30 days need spend, clicks and conversions above 0.');
+    adjCpc = cpc * (1 + costChange);
+    if (adjCpc <= 0) return fail('Adjusted CPC must stay above 0.');
+    clicks = budget / adjCpc;
+  }
+  totalConv = clicks * Math.max(0, adjCvr);
   // Precision: exact Poisson interval on the trailing 30-day conversion count, scaled to the projection.
   const k = funnel.conversions, ci = poissonCI(k);
   const range = k > 0 ? [totalConv * ci[0] / k, totalConv * ci[1] / k] : null;
   const cvrRange = funnel.clicks > 0 ? [ci[0] / funnel.clicks, ci[1] / funnel.clicks] : null;
-  return { ok: true, totalConv, totalRev: totalConv * (isNum(aov) ? aov : 0), daily: flatDaily(totalConv, horizon), adjCpm, adjCvr, impressions, range, cvrRange, k };
+  return { ok: true, totalConv, totalRev: totalConv * (isNum(aov) ? aov : 0), daily: flatDaily(totalConv, horizon), adjCpm, adjCpc, adjCvr, impressions, clicks, range, cvrRange, k };
 }
 
 // == Model C: day-of-week seasonality + linear trend ==
