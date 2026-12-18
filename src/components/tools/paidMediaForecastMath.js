@@ -120,6 +120,14 @@ export function dailyPace(series) {
   return safeDiv(sum(t, d => d.spend), span);
 }
 
+// Trailing 30-day daily average of any column, over the same span as dailyPace (first date in the window to the last date).
+export function trailingDailyAvg(series, key) {
+  const t = trailing(series, 30);
+  if (!t.length) return NaN;
+  const span = Math.min(30, dayIndex(series[series.length - 1].date, t[0].date) + 1);
+  return safeDiv(sum(t, d => d[key]), span);
+}
+
 export function funnelAverages(series) {
   const t = trailing(series, 30);
   const s = sum(t, d => d.spend), i = sum(t, d => d.impressions), c = sum(t, d => d.clicks), v = sum(t, d => d.conversions), r = sum(t, d => d.revenue);
@@ -349,7 +357,7 @@ export function periodRange(r, i, len) {
 
 // Projected numbers by period. mode 'week' = 7-day weeks from the day after the data ends (last one may be short);
 // mode 'month' = calendar months (first and last may be partial). Consensus uses the same weights as the forecast cards.
-export function periodTable(series, results, live, weights, horizon, mode, dailySpend, aov) {
+export function periodTable(series, results, ens, horizon, mode, dailySpend, aov) {
   const dates = futureDates(series, horizon);
   const groups = [];
   if (mode === 'week') {
@@ -357,16 +365,15 @@ export function periodTable(series, results, live, weights, horizon, mode, daily
   } else {
     dates.forEach((d, k) => { const key = d.slice(0, 7); if (!groups.length || groups[groups.length - 1].key !== key) groups.push({ key, i: k, len: 0 }); groups[groups.length - 1].len++; });
   }
-  const wSum = live.reduce((a, k) => a + weights[k], 0);
+  const part = (arr, g) => arr.slice(g.i, g.i + g.len).reduce((a, b) => a + b, 0);
   return groups.map(g => {
-    const vals = live.map(k => [k, results[k].daily.slice(g.i, g.i + g.len).reduce((a, b) => a + b, 0)]);
-    const conv = wSum > 0 ? vals.reduce((a, [k, v]) => a + (weights[k] / wSum) * v, 0) : NaN;
+    const conv = part(ens.daily.base, g);
     const spend = dailySpend * g.len;
     const start = dates[g.i], end = dates[g.i + g.len - 1];
+    const models = Object.fromEntries(Object.keys(results).map(k => [k, results[k].ok ? part(results[k].daily, g) : NaN]));
     return {
-      start, end, days: g.len, spend, conv,
-      floor: vals.length ? Math.min(...vals.map(x => x[1])) : NaN,
-      ceil: vals.length ? Math.max(...vals.map(x => x[1])) : NaN,
+      start, end, days: g.len, spend, conv, models,
+      floor: part(ens.daily.cons, g), ceil: part(ens.daily.stretch, g),
       rev: conv * aov, cpa: safeDiv(spend, conv), roas: safeDiv(conv * aov, spend),
     };
   });
@@ -398,27 +405,47 @@ export function modelD({ series, budget, horizon, pace, dailyTarget, weight14, p
 }
 
 // == Ensemble ==
-const cumulative = a => { let s = 0; return a.map(v => (s += v)); };
 
-export function ensemble(models, settings, budget, horizon) {
-  const live = models.filter(m => m.result.ok && settings[m.key].active && settings[m.key].weight > 0);
-  const wSum = live.reduce((s, m) => s + settings[m.key].weight, 0);
-  if (!live.length || wSum <= 0) return { ok: false, reason: 'Turn on at least one model with a weight above 0.' };
-  const w = m => settings[m.key].weight / wSum;
-  const conv = live.reduce((s, m) => s + w(m) * m.result.totalConv, 0);
-  const rev = live.reduce((s, m) => s + w(m) * m.result.totalRev, 0);
-  const convs = live.map(m => m.result.totalConv), revs = live.map(m => m.result.totalRev);
-  const cums = live.map(m => cumulative(m.result.daily));
-  const trajectory = Array.from({ length: horizon }, (_, i) => {
-    const vals = cums.map(c => c[i]);
-    return { lo: Math.min(...vals), hi: Math.max(...vals), consensus: live.reduce((s, m, k) => s + w(m) * cums[k][i], 0) };
-  });
+// == Conservative / Expected / Stretch ==
+// Models in use = available (result.ok) and switched on. Each scenario is a whole model (or, for the median,
+// the average of the middle one or two models), picked by its total over the horizon. Using whole models means
+// the weekly or monthly rows of each scenario add up exactly to its total.
+//   Conservative = model with the lowest total. Stretch = model with the highest total.
+//   Expected = the chosen model (default Model A), or the median of the models in use. If the chosen model is
+//   off or unavailable, Expected falls back to the median.
+// Ties keep model order (A, B, C, D): the earliest model wins.
+export const BASE_OPTIONS = [
+  { key: 'A', label: 'Model A: Diminishing returns (Default)' },
+  { key: 'median', label: 'Median of all 4 models (Middle of the road)' },
+  { key: 'B', label: 'Model B: Bottom-up funnel' },
+  { key: 'C', label: 'Model C: Seasonality + trend' },
+  { key: 'D', label: 'Model D: Trailing pace' },
+];
+export function medianKeys(live) {
+  const sorted = [...live].sort((a, b) => a.result.totalConv - b.result.totalConv); // stable: ties keep model order
+  const n = sorted.length, mid = Math.floor(n / 2);
+  return (n % 2 ? [sorted[mid]] : [sorted[mid - 1], sorted[mid]]).map(m => m.key);
+}
+export function ensemble(models, settings, budget, horizon, baseChoice = 'A') {
+  const live = models.filter(m => m.result.ok && settings[m.key].active);
+  if (!live.length) return { ok: false, reason: 'Turn on at least one model.' };
+  const byKey = Object.fromEntries(live.map(m => [m.key, m]));
+  let consKey = live[0].key, stretchKey = live[0].key;
+  for (const m of live) {
+    if (m.result.totalConv < byKey[consKey].result.totalConv) consKey = m.key;
+    if (m.result.totalConv > byKey[stretchKey].result.totalConv) stretchKey = m.key;
+  }
+  const baseFallback = baseChoice !== 'median' && !byKey[baseChoice];
+  const baseKeys = baseChoice !== 'median' && byKey[baseChoice] ? [baseChoice] : medianKeys(live);
+  const avg = (keys, f) => keys.reduce((a, k) => a + f(byKey[k].result), 0) / keys.length;
+  const daily = keys => Array.from({ length: horizon }, (_, i) => avg(keys, r => r.daily[i]));
+  const conv = avg(baseKeys, r => r.totalConv), rev = avg(baseKeys, r => r.totalRev);
   return {
-    ok: true, live: live.map(m => m.key), conv, rev,
-    cpa: safeDiv(budget, conv), roas: safeDiv(rev, budget),
-    floorConv: Math.min(...convs), ceilConv: Math.max(...convs),
-    floorRev: Math.min(...revs), ceilRev: Math.max(...revs),
-    trajectory,
+    ok: true, live: live.map(m => m.key), baseKeys, baseFallback, consKey, stretchKey,
+    conv, rev, cpa: safeDiv(budget, conv), roas: safeDiv(rev, budget),
+    floorConv: byKey[consKey].result.totalConv, ceilConv: byKey[stretchKey].result.totalConv,
+    floorRev: byKey[consKey].result.totalRev, ceilRev: byKey[stretchKey].result.totalRev,
+    daily: { base: daily(baseKeys), cons: daily([consKey]), stretch: daily([stretchKey]) },
   };
 }
 
@@ -446,7 +473,7 @@ export function qaReport(rows) {
 // == Weekly view for the trajectory chart ==
 // Actuals: up to `weeksBack` complete 7-day weeks ending on the last date in the data.
 // Forecast: the horizon cut into 7-day weeks starting the day after; a final short week keeps its true day count.
-export function weeklyView(series, results, live, weights, horizon, weeksBack = 8) {
+export function weeklyView(series, results, ens, horizon, weeksBack = 8) {
   if (!series.length) return [];
   const last = fromISO(series[series.length - 1].date), first = fromISO(series[0].date);
   const byDate = new Map(series.map(d => [d.date, d.conversions]));
@@ -458,22 +485,16 @@ export function weeklyView(series, results, live, weights, horizon, weeksBack = 
     for (let t = start; t <= end; t += DAY_MS) v += byDate.get(toISO(new Date(t))) || 0;
     rows.push({ label: toISO(new Date(start)).slice(5), actual: v, days: 7 });
   }
-  const wSum = live.reduce((a, k) => a + weights[k], 0);
+  const part = (arr, i, days) => arr.slice(i, i + days).reduce((a, b) => a + b, 0);
   for (let i = 0; i < horizon; i += 7) {
     const days = Math.min(7, horizon - i);
     const start = toISO(new Date(+last + (i + 1) * DAY_MS)).slice(5);
     const row = { label: days < 7 ? `${start} (${days} days)` : start, days, forecast: true };
-    const vals = [];
-    for (const k of Object.keys(results)) {
-      const r = results[k];
-      if (!r.ok) continue;
-      const v = r.daily.slice(i, i + days).reduce((a, b) => a + b, 0);
-      row[k] = v;
-      if (live.includes(k)) vals.push([k, v]);
-    }
-    if (vals.length && wSum > 0) {
-      row.consensus = vals.reduce((a, [k, v]) => a + (weights[k] / wSum) * v, 0);
-      row.range = [Math.min(...vals.map(x => x[1])), Math.max(...vals.map(x => x[1]))];
+    for (const k of Object.keys(results)) if (results[k].ok) row[k] = part(results[k].daily, i, days);
+    if (ens?.ok) {
+      row.base = part(ens.daily.base, i, days);
+      const c = part(ens.daily.cons, i, days), st = part(ens.daily.stretch, i, days);
+      row.range = [Math.min(c, st), Math.max(c, st)];
     }
     rows.push(row);
   }
