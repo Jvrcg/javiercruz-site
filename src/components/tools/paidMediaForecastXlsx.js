@@ -48,6 +48,9 @@ function set(ws, addr, value, { fmt, kind, bold, color, size, italic } = {}) {
 //   settings { A: { active }, ... }, baseChoice 'A' | 'median' | 'B' | 'C' | 'D', useFitB, customElasticity, weight14, penalty, step (percent numbers)
 // }
 export function buildForecastWorkbook(ExcelJS, p) {
+  // Dollar labels follow the tool's Value type: pipeline (default) or closed-won revenue. The math is the same.
+  const pipe = p.valueType !== 'closed';
+  const VAL = pipe ? 'Pipeline value' : 'Revenue', RAT = pipe ? 'Pipeline-to-spend' : 'ROAS', VAL_LOWER = pipe ? 'pipeline' : 'revenue';
   const series = p.series || [];
   const prefill = Math.max(PREFILL_DAYS, series.length);
   const aggLast = DATA_ROW - 1 + Math.max(AGG_DAYS, prefill);
@@ -120,6 +123,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   aw.line('dsRate', 'Downstream stage rate (optional)', Number.isFinite(p.dsPct) && p.dsPct > 0 ? p.dsPct / 100 : null, FMT.pct, 'input', 'Your input, not calculated from the data.');
   aw.line('convLabel', 'Conversion label', p.convLabel || 'Conversions', null, 'input', 'Used in the Forecast headers.');
   aw.line('costLabel', 'Cost metric label', p.costLabel || 'CPA', null, 'input', 'Used in the Forecast headers.');
+  aw.line('valueType', 'Value type', pipe ? 'Pipeline ($)' : 'Closed-won revenue ($)', null, 'calc', 'Set in the tool. Labels only; export again to change it.');
   aw.line('useB', 'Optional, Model C: use Model A exponent as elasticity (1 or 0)', p.useFitB === false ? 0 : 1, FMT.int, 'input');
   aw.line('custE', 'Optional, Model C: custom elasticity (when the cell above is 0)', Number.isFinite(p.customElasticity) ? p.customElasticity : 1, FMT.dec, 'input', '1.0 = fully proportional.');
   aw.line('w14', 'Optional, Model D: weight on 14-day cost (rest on 30-day)', pct(Number.isFinite(p.weight14) ? p.weight14 : 50), FMT.pct, 'input');
@@ -129,14 +133,13 @@ export function buildForecastWorkbook(ExcelJS, p) {
   aw.section('2. Model comparison', ['2. Model comparison', 'Active (1 or 0)', 'Total conversions', 'Projected CPA', 'Status']);
   const W = {};
   KEYS.forEach(k => { W[k] = aw.row; aw.row += 1; });
-  aw.gap();
   aw.section('3. Baseline data summary (trailing 30 days)');
   aw.line('pace', 'Spend per day (pace)', null, FMT.money2, 'calc');
   aw.line('cpc', 'CPC', null, FMT.money2, 'calc');
   aw.line('cpm', 'CPM', null, FMT.money2, 'calc');
   aw.line('ctr', 'CTR', null, '0.00%', 'calc');
   aw.line('cvr', 'CVR', null, '0.00%', 'calc');
-  aw.line('aov', 'AOV (revenue per conversion)', null, FMT.money2, 'calc', '0 when there is no revenue.');
+  aw.line('aov', `AOV (${VAL_LOWER} per conversion)`, null, FMT.money2, 'calc', '0 when the revenue column is empty.');
   aw.line('a', 'Model A curve fit: a', null, FMT.num4, 'calc', 'Conversions per day = a x spend ^ b');
   aw.line('b', 'Model A curve fit: b', null, FMT.num4, 'calc', 'Between 0 and 1 means diminishing returns.');
   aw.line('r2', 'Model A curve fit: R squared', null, FMT.num4, 'calc', 'On the log scale.');
@@ -218,7 +221,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   mw.line('v30', 'Trailing 30-day conversions', E(`SUMIFS(${R.conv},${R.date},">="&(${ref('last')}-29))`), FMT.int, 'calc');
   mw.line('r30', 'Trailing 30-day revenue', E(`SUMIFS(${R.rev},${R.date},">="&(${ref('last')}-29))`), FMT.money2, 'calc');
   mw.line('span', 'Days in the 30-day window', E(`MIN(30,${ref('last')}-SMALL(${R.date},COUNTIF(${R.date},"<"&(${ref('last')}-29))+1)+1)`), FMT.int, 'calc', 'From the first date inside the window to the last date.');
-  mw.line('hasRev', 'Data has revenue', `=IF(SUM(${R.rev})>0,1,0)`, FMT.int, 'calc', 'Revenue and ROAS stay blank on the Forecast tab when this is 0.');
+  mw.line('hasRev', 'Data has revenue', `=IF(SUM(${R.rev})>0,1,0)`, FMT.int, 'calc', `${VAL} and ${RAT} stay blank on the Forecast tab when this is 0.`);
   mw.gap();
   mw.section('Model A: diminishing returns (regression internals)');
   mw.line('nA', 'Days in the fit', `=SUM(${R.flag})`, FMT.int, 'calc', 'Days with spend and conversions above 0, not marked exclude_from_curve.');
@@ -361,9 +364,9 @@ export function buildForecastWorkbook(ExcelJS, p) {
     ['Expected', `=IF(${anyUse}>0,${cBase}${T},"")`, FMT.int, `=${ref('convLabel')}`],
     ['Expected model', `=${ref('baseUsed')}`, null],
     ['Downstream stage', `=IF(${ref('dsOn')}=1,${cDs}${T},"")`, FMT.int, `=IF(${ref('dsOn')}=1,${ref('dsName')},"None set")`],
-    ['Revenue', `=${cRev}${T}`, FMT.money],
+    [VAL, `=${cRev}${T}`, FMT.money],
     ['Blended cost per conversion', `=${cCpa}${T}`, FMT.money2, `=${ref('costLabel')}`],
-    ['ROAS', `=${cRoas}${T}`, FMT.x],
+    [RAT, `=${cRoas}${T}`, FMT.x],
     ['Conservative', `=${cFl}${T}`, FMT.int, `=IF(${ref('consKey')}="","","Model "&${ref('consKey')}&" (lowest model)")`],
     ['Stretch', `=${cCe}${T}`, FMT.int, `=IF(${ref('stretchKey')}="","","Model "&${ref('stretchKey')}&" (highest model)")`],
     ['Spread', `=IFERROR((${cCe}${T}-${cFl}${T})/${cBase}${T},"")`, FMT.pct, '(stretch minus conservative) divided by expected'],
@@ -382,7 +385,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   const HEADS = {
     [cP]: 'Period', [cDays]: 'Days', [cSp]: 'Target spend', [cFl]: 'Conservative', [cBase]: 'Expected', [cCe]: 'Stretch',
     [cA]: 'Model A', [cB]: 'Model B', [cC]: 'Model C', [cD]: 'Model D', [cDs]: `=IF(${ref('dsOn')}=1,${ref('dsName')},"Downstream")`,
-    [cRev]: 'Revenue', [cCpa]: `=${ref('costLabel')}`, [cRoas]: 'ROAS', [cBar]: 'Trajectory', [cStart]: 'Week start',
+    [cRev]: VAL, [cCpa]: `=${ref('costLabel')}`, [cRoas]: RAT, [cBar]: 'Trajectory', [cStart]: 'Week start',
   };
   for (const c of cols) set(fc, `${c}16`, HEADS[c], { kind: 'head' });
   const baseRange = `$${cBase}$${F0}:$${cBase}$${F1}`;
