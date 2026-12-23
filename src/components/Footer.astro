@@ -27,54 +27,48 @@ const personSchema = {
 ---
 
 {!isContactPage && (
-  <section class="bg-[#f8f8f7] border-t border-[#e5e5e3] py-8" aria-labelledby="footer-form-heading">
-    <div class="max-w-4xl mx-auto px-6 grid grid-cols-1 sm:grid-cols-5 gap-6">
+  <section class="bg-[#f8f8f7] border-t border-[#e5e5e3] py-5" aria-labelledby="footer-form-heading">
+    <div class="max-w-4xl mx-auto px-6 grid grid-cols-1 sm:grid-cols-5 gap-4 sm:items-start">
       <div class="sm:col-span-2">
         <h2 id="footer-form-heading" class="text-base font-semibold text-gray-900 mb-1">
           Feedback or questions?
         </h2>
         <p class="text-sm text-gray-600 max-w-md">
-          Tell me what's working, what isn't for you and/or if you would like to see any updates to it.
+          Tell me what's working, what isn't for you and/or if you would like to see any updates to any of the tools.
         </p>
       </div>
 
       <div class="sm:col-span-3">
-        <form id="footer-form" class="space-y-3" novalidate data-sitekey={turnstileSiteKey} data-max={MESSAGE_MAX_LENGTH}>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label for="footer-form-type" class="block text-sm font-medium text-gray-900 mb-1">Type</label>
-              <select id="footer-form-type" name="type" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900">
-                {FOOTER_FORM_TYPES.map((t) => <option value={t}>{t}</option>)}
-              </select>
-            </div>
-            <div>
-              <label for="footer-form-email" id="footer-form-email-label" class="block text-sm font-medium text-gray-900 mb-1">Email (optional, if you want a reply)</label>
-              <input id="footer-form-email" name="email" type="email" autocomplete="email" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900" aria-describedby="footer-form-email-error" />
-              <p id="footer-form-email-error" class="text-xs text-red-600 mt-1 hidden"></p>
-            </div>
+        <form id="footer-form" class="space-y-2" novalidate data-sitekey={turnstileSiteKey} data-max={MESSAGE_MAX_LENGTH}>
+          <div class="flex flex-wrap sm:flex-nowrap items-start gap-2">
+            <label for="footer-form-type" class="sr-only">Type</label>
+            <select id="footer-form-type" name="type" class="w-full sm:w-auto rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900">
+              {FOOTER_FORM_TYPES.map((t) => <option value={t}>{t}</option>)}
+            </select>
+            <label for="footer-form-message" class="sr-only">Message</label>
+            <textarea id="footer-form-message" name="message" rows="1" maxlength={MESSAGE_MAX_LENGTH} placeholder="Message" class="flex-1 min-w-0 resize-none overflow-hidden rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm leading-5 text-gray-900" aria-describedby="footer-form-message-error footer-form-counter"></textarea>
+            <button id="footer-form-submit" type="submit" class="bg-blue-600 text-white px-5 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors text-sm disabled:opacity-60">
+              Send
+            </button>
           </div>
-          <div>
-            <label for="footer-form-message" class="block text-sm font-medium text-gray-900 mb-1">Message</label>
-            <textarea id="footer-form-message" name="message" rows="3" maxlength={MESSAGE_MAX_LENGTH} class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900" aria-describedby="footer-form-message-error footer-form-counter"></textarea>
-            <div class="flex justify-between gap-3">
-              <p id="footer-form-message-error" class="text-xs text-red-600 mt-1 hidden"></p>
-              <p id="footer-form-counter" class="text-xs text-gray-500 mt-1 ml-auto"></p>
-            </div>
+          <div class="hidden has-[p:not(.hidden)]:flex justify-between gap-3">
+            <p id="footer-form-message-error" class="text-xs text-red-600 hidden"></p>
+            <p id="footer-form-counter" class="text-xs text-gray-500 ml-auto hidden"></p>
+          </div>
+          <div id="footer-form-email-row" hidden>
+            <label for="footer-form-email" id="footer-form-email-label" class="sr-only">Email (optional, if you want a reply)</label>
+            <input id="footer-form-email" name="email" type="email" autocomplete="email" placeholder="Email (optional, if you want a reply)" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900" aria-describedby="footer-form-email-error" />
+            <p id="footer-form-email-error" class="text-xs text-red-600 mt-1 hidden"></p>
           </div>
           <div class="absolute -left-[9999px]" aria-hidden="true">
             <label for="footer-form-company">Company</label>
             <input id="footer-form-company" name="company" type="text" tabindex="-1" autocomplete="off" />
           </div>
           <div id="footer-form-turnstile"></div>
-          <div class="flex items-center gap-3">
-            <button id="footer-form-submit" type="submit" class="bg-blue-600 text-white px-5 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors text-sm disabled:opacity-60">
-              Send
-            </button>
-            <p id="footer-form-status" class="text-sm text-gray-600" role="status" aria-live="polite"></p>
-          </div>
+          <p id="footer-form-status" class="text-sm text-gray-600 empty:hidden" role="status" aria-live="polite"></p>
         </form>
-        <div id="footer-form-success" class="hidden rounded-lg border border-green-200 bg-green-50 p-4" role="status" tabindex="-1">
-          <p class="font-semibold text-gray-900 mb-1">Thanks for reaching out.</p>
+        <div id="footer-form-success" class="hidden rounded-lg border border-green-200 bg-green-50 px-4 py-3" role="status" tabindex="-1">
+          <p class="font-semibold text-gray-900">Thanks for reaching out.</p>
           <p id="footer-form-success-reply" class="text-gray-600 text-sm hidden">I'll be in touch within 48 hours.</p>
         </div>
       </div>
@@ -173,17 +167,31 @@ const personSchema = {
       const siteKey = form.dataset.sitekey || '';
       const win = window as any;
 
+      const emailRow = $('footer-form-email-row');
+      // Email shows only when needed: always for Let's talk, and for Feedback once there is a message.
       const syncType = () => {
         const talk = typeEl.value === "Let's talk";
-        emailLabel.textContent = talk ? 'Email' : 'Email (optional, if you want a reply)';
+        const label = talk ? 'Email' : 'Email (optional, if you want a reply)';
+        emailLabel.textContent = label;
+        emailEl.placeholder = label;
         emailEl.required = talk;
+        emailRow.hidden = !(talk || msgEl.value.trim() !== '' || emailEl.value !== '');
       };
+      // The counter appears only in the last 100 characters.
       const syncCounter = () => {
         const left = MAX - msgEl.value.length;
         counter.textContent = `${left} character${left === 1 ? '' : 's'} remaining`;
+        counter.classList.toggle('hidden', left > 100);
+      };
+      // The message box starts one line high and grows as you type, up to about 8 lines.
+      const grow = () => {
+        msgEl.style.height = 'auto';
+        const max = 168;
+        msgEl.style.height = Math.min(msgEl.scrollHeight + 2, max) + 'px';
+        msgEl.style.overflowY = msgEl.scrollHeight + 2 > max ? 'auto' : 'hidden';
       };
       typeEl.addEventListener('change', syncType);
-      msgEl.addEventListener('input', syncCounter);
+      msgEl.addEventListener('input', () => { syncCounter(); grow(); syncType(); });
       syncType();
       syncCounter();
 
