@@ -594,6 +594,94 @@ export function solveScenarioBudgets(ctx, target, metric = 'conv', ds = null) {
   return Object.fromEntries(SCENARIO_KEYS.map(key => [key, solveBudget(b => value(key, b), target)]));
 }
 
+// == All Channels budget mix (Layer 3) ==
+// The mix table only adds up finished per-channel results. Each row comes from that channel's own forward path,
+// and no blended CPA or pipeline-to-spend is ever computed for the view.
+
+// Average days per month (365.25 / 12), for the "$Y/m" line under each planned spend.
+export const DAYS_PER_MONTH = 30.4375;
+
+// Javier's starting list of brand channel names. It only sets each channel's default mark; the user's click on the
+// asterisk always wins, and marking never changes a number.
+export const BRAND_CHANNEL_DEFAULTS = {
+  words: ['programmatic', 'display', 'native', 'ooh', 'ctv', 'podcast', 'podcasts', 'reddit', 'quora', 'twitter'], // whole word, anywhere
+  phrases: ['out of home', 'connected tv'], // whole phrase, anywhere
+  wholeNames: ['x', 'x twitter', 'x t co', 't co'], // the entire name only
+};
+// Lower case, every run of non-letters and non-digits becomes one space, then trim.
+export const normalizeChannelName = name => String(name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export function isBrandByDefault(name) {
+  const n = normalizeChannelName(name);
+  if (!n) return false;
+  if (BRAND_CHANNEL_DEFAULTS.wholeNames.includes(n)) return true;
+  const padded = ` ${n} `;
+  return [...BRAND_CHANNEL_DEFAULTS.words, ...BRAND_CHANNEL_DEFAULTS.phrases].some(w => padded.includes(` ${w} `));
+}
+
+// Spend typed into a formatted input: "$37,589", "37,589" and "37589" all read as 37589.
+// Anything else returns NaN, so the caller keeps the last valid value.
+export function parseMoneyInput(text) {
+  const t = String(text ?? '').trim();
+  if (!/^\$?\s*(\d{1,3}(,\d{3})+|\d+)$/.test(t)) return NaN;
+  return Number(t.replace(/[$,\s]/g, ''));
+}
+
+// Split R whole dollars across keys in proportion to weights (equally when every weight is 0).
+// Each share is rounded down and the leftover dollars go to the largest share (first one on a tie),
+// so the shares always add up to R exactly.
+export function splitWhole(R, keys, weights) {
+  const out = {};
+  if (!keys.length) return out;
+  const total = keys.reduce((a, k) => a + Math.max(0, weights[k] || 0), 0);
+  const raw = keys.map(k => (total > 0 ? (R * Math.max(0, weights[k] || 0)) / total : R / keys.length));
+  let big = 0;
+  keys.forEach((k, i) => { out[k] = Math.floor(raw[i]); if (raw[i] > raw[big]) big = i; });
+  out[keys[big]] += R - keys.reduce((a, k) => a + out[k], 0);
+  return out;
+}
+
+// Lock total budget: one channel moves to x, the other included channels share Total - x in proportion to their
+// current budgets. Channels not in `included` keep their budgets. Returns a new budgets object.
+export function rebalanceLocked(budgets, included, moved, x, total) {
+  const v = Math.max(0, Math.min(total, Math.round(Number(x) || 0)));
+  const others = included.filter(k => k !== moved);
+  if (!others.length) return { ...budgets, [moved]: total };
+  return { ...budgets, ...splitWhole(total - v, others, budgets), [moved]: v };
+}
+
+// Lock total budget: a new total rescales every included channel in proportion to its current budget.
+export function rescaleLocked(budgets, included, total) {
+  return { ...budgets, ...splitWhole(Math.max(0, Math.round(Number(total) || 0)), included, budgets) };
+}
+
+// One channel's row: its three scenarios at its budget, plus cost and value for the selected scenario
+// ('cons', 'base' or 'stretch'; the 'All' selector uses 'base'). Cost is n/a (NaN) when conversions are 0 or not a
+// number, or the channel has no spend. Value and the ratio line are n/a when the file has no revenue.
+// Scenario selector: 'all' | 'cons' | 'base' | 'stretch'. 'All' reads the same as Expected.
+export const mixScenario = sel => (sel === 'cons' || sel === 'stretch' ? sel : 'base');
+export const MIX_PICK = { cons: ['floorConv', 'floorRev'], base: ['conv', 'rev'], stretch: ['ceilConv', 'ceilRev'] };
+export function mixRow(ctx, budget, scenario = 'base', hasRevenue = true) {
+  const { ens } = runForecast(ctx, budget);
+  if (!ens.ok) return { ok: false, reason: ens.reason, budget, cons: NaN, base: NaN, stretch: NaN, cost: NaN, value: NaN, ratio: NaN };
+  const [convKey, revKey] = MIX_PICK[scenario] || MIX_PICK.base;
+  const conv = ens[convKey];
+  const value = hasRevenue ? ens[revKey] : NaN;
+  return {
+    ok: true, budget, cons: ens.floorConv, base: ens.conv, stretch: ens.ceilConv,
+    cost: budget > 0 && isNum(conv) && conv > 0 ? budget / conv : NaN,
+    value, ratio: hasRevenue ? safeDiv(value, budget) : NaN,
+  };
+}
+
+// Footer totals: plain sums over the included rows only. There is deliberately no total cost or ratio here.
+// Conversions add the unrounded values. Dollar value adds each channel's whole-dollar value (as shown in its row),
+// so the value column adds up on screen. Javier's choice, matching the spec's sample totals.
+export function mixTotals(rows, hasRevenue = true) {
+  const inc = rows.filter(r => r.included);
+  const add = (key, f = v => v) => inc.reduce((a, r) => a + (isNum(r[key]) ? f(r[key]) : 0), 0);
+  return { spend: add('budget'), cons: add('cons'), base: add('base'), stretch: add('stretch'), value: hasRevenue ? add('value', Math.round) : NaN };
+}
+
 // == Data entry QA ==
 // Per-channel checks run after a file loads. Nothing here changes the data; it only reports.
 export function qaReport(rows) {

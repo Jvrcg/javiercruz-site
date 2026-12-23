@@ -9,6 +9,7 @@ import {
 import {
   parseCsv, qaReport, MIN_DAYS, channelsOf, dailySeries, futureDates,
   weeklyView, periodTable, trailing, trailingDailyAvg, downstreamSchedule, channelBasics, forecastContext, runForecast, solveScenarioBudgets, solveContext, SCENARIO_KEYS, BASE_OPTIONS, isNum, HORIZONS, REQUIRED_COLS, OPTIONAL_COLS,
+  mixRow, mixTotals, mixScenario, rebalanceLocked, rescaleLocked, isBrandByDefault, parseMoneyInput, DAYS_PER_MONTH,
 } from './paidMediaForecastMath.js';
 import { downloadForecastWorkbook } from './paidMediaForecastXlsx.js';
 
@@ -34,6 +35,8 @@ const newChannelState = () => ({
   excluded: new Set(), dsOn: false, dsName: '', dsPct: '', dsLag: '', brand: null,
 });
 const CHANNEL_DEFAULT = newChannelState();
+// Selector value for the All Channels view (never a channel name passed to the engine).
+const MIX = '__all_channels__';
 const SAMPLE_URL = '/data/syncflow_paid_media_forecast.csv';
 const SAMPLE_NAME = 'Syncflow Paid Media Forecast';
 const TEMPLATE = 'date,channel,spend,impressions,clicks,conversions,revenue\n2026-09-01,LinkedIn,1400.00,36800,200,45,9450.00\n2026-09-02,LinkedIn,1250.50,33100,182,41,8610.00\n';
@@ -131,6 +134,28 @@ function Card({ children, className = '' }) {
   return <section className={`mt-6 rounded-xl border border-gray-200 bg-white p-5 ${className}`}>{children}</section>;
 }
 
+// A spend input that shows thousands separators. While typing, "$37,589", "37,589" and "37589" all count;
+// anything else is ignored and the last valid value stays (parseMoneyInput).
+function MoneyInput({ value, onChange, label, className, readOnly = false, prefix = '' }) {
+  const [text, setText] = useState(null); // null = not editing, show the formatted value
+  const formatted = isNum(value) ? prefix + Math.round(value).toLocaleString('en-US') : '';
+  return (
+    <input type="text" inputMode="numeric" value={text ?? formatted} readOnly={readOnly} aria-label={label}
+      onFocus={() => { if (!readOnly) setText(formatted); }} onBlur={() => setText(null)}
+      onChange={e => { setText(e.target.value); const v = parseMoneyInput(e.target.value); if (isNum(v)) onChange(v); }}
+      className={className} />
+  );
+}
+
+// Slim range input for the All Channels table: 4px track, 8px thumb.
+const SLIM_RANGE_CSS = `
+.pmf-slim-range{-webkit-appearance:none;appearance:none;height:4px;border-radius:9999px;background:#e5e7eb;outline:none}
+.pmf-slim-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:8px;height:8px;border-radius:9999px;background:#2563eb;cursor:pointer}
+.pmf-slim-range::-moz-range-thumb{width:8px;height:8px;border:0;border-radius:9999px;background:#2563eb;cursor:pointer}
+.pmf-slim-range::-moz-range-track{height:4px;border-radius:9999px;background:#e5e7eb}
+.pmf-slim-range:focus-visible{box-shadow:0 0 0 2px #fff,0 0 0 4px #3b82f6}
+`;
+
 function Eyebrow({ icon: Icon, children }) {
   return <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-blue-600">{Icon && <Icon size={14} />}{children}</p>;
 }
@@ -185,6 +210,15 @@ export default function PaidMediaForecast() {
   const excluded = cs.excluded, setExcluded = setCs('excluded');
   const basics = useMemo(() => channelBasics(rows || [], channel, excluded), [rows, channel, excluded]);
   const series = basics.series;
+  // == All Channels (Layer 3) ==
+  // A separate view, not a channel: the single-channel parts keep running on `channel` behind it, and the mix table
+  // adds up each channel's own finished forecast. It is never passed to dailySeries (no blended series).
+  const [mixOn, setMixOn] = useState(false);
+  const canMix = channels.length >= 2;
+  const mix = mixOn && canMix;
+  const selectChannel = v => { if (v === MIX) setMixOn(true); else { setMixOn(false); setChannel(v); } };
+  const [mixLocked, setMixLocked] = useState(false);
+  const [mixSel, setMixSel] = useState('base'); // 'all' | 'cons' | 'base' | 'stretch'
   const newSelected = isNew(channel);
   const waiting = newSelected && choiceOf(channel) === 'wait';
   // Partial: Models C and D need a MIN_DAYS window, so they sit out for a new channel.
@@ -254,7 +288,7 @@ export default function PaidMediaForecast() {
   // == target mode: solve for the budget each scenario needs ==
   const targetN = typeof target === 'string' && target.trim() !== '' ? Number(target) : NaN;
   const metricDs = targetMetric === 'ds' && dsActive;
-  const inTarget = planMode === 'target';
+  const inTarget = planMode === 'target' && !mix; // All Channels is budget mode only
   const solved = useMemo(() => (inTarget && series.length
     ? solveScenarioBudgets(fctx, targetN, metricDs ? 'ds' : 'conv', metricDs ? { rate: dsRate, lag: dsLagN } : null)
     : null), [inTarget, series, fctx, targetN, metricDs, dsRate, dsLagN]);
@@ -367,6 +401,7 @@ export default function PaidMediaForecast() {
     if (!p.columns.impressions) setCostLever('cpc');
     setNewChoice({});
     setChannelState({});
+    setMixOn(false);
     setChannel((usable[0] || report[0]).channel);
   }
 
@@ -426,6 +461,42 @@ export default function PaidMediaForecast() {
     const ch = (report.find(r => r.enough) || report[0]).channel;
     return { ...XLSX_DEFAULTS, kind: 'sample', title: `Paid Media Forecast: ${SAMPLE_NAME} (${ch}, sample data)`, series: dailySeries(p.rows, ch) };
   }, 'paid-media-forecast-sample-syncflow.xlsx');
+
+  // == All Channels rows ==
+  const csOf = c => channelState[c] || CHANNEL_DEFAULT;
+  const mixRows = useMemo(() => {
+    if (!mix) return null;
+    return channels.map(c => {
+      const st = csOf(c);
+      const b = channelBasics(rows, c, st.excluded);
+      const budgetC = st.budget ?? (isNum(b.pace) ? Math.round(b.pace * horizon * 1.25) : 0);
+      const brand = st.brand ?? isBrandByDefault(c);
+      const choice = isNew(c) ? choiceOf(c) : null;
+      // Channels under MIN_DAYS days follow their existing choice: partial runs A and B only; exclude and wait sit out.
+      if (choice === 'exclude' || choice === 'wait') return { channel: c, included: false, notIncluded: true, budget: budgetC, pace: b.pace, brand };
+      const ctx = forecastContext(b, st, { horizon, costChange, cvrChange, hasClicks: !!cols.clicks, partialReason: choice === 'partial' ? notYet(qaOf(c)).reason : '' });
+      return { channel: c, included: true, pace: b.pace, brand, ...mixRow(ctx, budgetC, mixScenario(mixSel), hasRevenue) };
+    });
+  }, [mix, channels, channelState, rows, horizon, costChange, cvrChange, cols, qa, newChoice, mixSel, hasRevenue]);
+  const mixTot = mixRows ? mixTotals(mixRows, hasRevenue) : null;
+  const mixIncluded = mixRows ? mixRows.filter(r => r.included).map(r => r.channel) : [];
+  const mixBudgets = () => Object.fromEntries((mixRows || []).map(r => [r.channel, r.budget]));
+  const setBudgets = obj => setChannelState(m => {
+    const next = { ...m };
+    for (const [k, v] of Object.entries(obj)) next[k] = { ...(m[k] || newChannelState()), budget: v };
+    return next;
+  });
+  // Lock total budget on: the others share the rest (rebalanceLocked). Off: channels move on their own.
+  const moveChannel = (c, v) => {
+    const x = Math.max(0, Math.round(Number(v) || 0));
+    if (mixLocked) setBudgets(rebalanceLocked(mixBudgets(), mixIncluded, c, x, mixTot.spend));
+    else setBudgets({ [c]: x });
+  };
+  const setMixTotal = v => { if (mixLocked) setBudgets(rescaleLocked(mixBudgets(), mixIncluded, v)); };
+  const resetMixToPace = () => setBudgets(Object.fromEntries((mixRows || []).filter(r => isNum(r.pace)).map(r => [r.channel, Math.round(r.pace * horizon)])));
+  const toggleBrand = (c, marked) => setChannelState(m => ({ ...m, [c]: { ...(m[c] || newChannelState()), brand: !marked } }));
+  // Shortest history among the included channels, for the 1-year note in All Channels.
+  const mixMinDays = mix ? Math.min(...mixIncluded.map(c => dailySeries(rows, c).length)) : 0;
 
   // == sticky context bar (Layer 2) ==
   // Shows once the data card has scrolled out of view, pinned under the site header when the header is sticky.
@@ -493,14 +564,16 @@ export default function PaidMediaForecast() {
           <div className="overflow-x-auto">
           {/* w-max + mx-auto: centered when it fits, scrolls from the left edge when it does not. */}
           <div className="mx-auto flex w-max items-center gap-2.5 whitespace-nowrap px-3 py-2 text-xs">
-            {barChannels.length > 1 && (
+            {(barChannels.length > 1 || canMix) && (
               <>
                 <div className="hidden shrink-0 gap-1 sm:flex">
-                  {barChannels.map(ch => (
-                    <button key={ch} type="button" onClick={() => setChannel(ch)} aria-pressed={ch === channel} className={`rounded-full border px-2 py-0.5 ${focusRing} ${ch === channel ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{ch}</button>
-                  ))}
+                  {[...(canMix ? [[MIX, 'All Channels']] : []), ...barChannels.map(ch => [ch, ch])].map(([v, l]) => {
+                    const on = v === MIX ? mix : !mix && v === channel;
+                    return <button key={v} type="button" onClick={() => selectChannel(v)} aria-pressed={on} className={`rounded-full border px-2 py-0.5 ${focusRing} ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>;
+                  })}
                 </div>
-                <select value={channel} onChange={e => setChannel(e.target.value)} aria-label="Channel" className={`shrink-0 rounded-md border border-gray-300 bg-white px-2 py-1 sm:hidden ${focusRing}`}>
+                <select value={mix ? MIX : channel} onChange={e => selectChannel(e.target.value)} aria-label="Channel" className={`shrink-0 rounded-md border border-gray-300 bg-white px-2 py-1 sm:hidden ${focusRing}`}>
+                  {canMix && <option value={MIX}>All Channels</option>}
                   {barChannels.map(ch => <option key={ch} value={ch}>{ch}</option>)}
                 </select>
               </>
@@ -510,11 +583,17 @@ export default function PaidMediaForecast() {
                 <button key={h} type="button" onClick={() => setHorizon(h)} aria-pressed={h === horizon} className={`rounded-md border px-1 py-0.5 ${focusRing} ${h === horizon ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{h === 365 ? '1 year' : `${h} days`}</button>
               ))}
             </div>
-            {!inTarget ? (
+            {mix ? (
               <label className="flex shrink-0 items-center gap-1">
                 <span className="text-gray-700">Total planned spend</span>
                 <span className="text-gray-500">$</span>
-                <input type="number" min={0} value={budgetInput} onChange={e => setBudget(Math.max(0, Number(e.target.value) || 0))} className={`w-24 rounded-md border border-gray-300 px-1.5 py-0.5 ${focusRing}`} />
+                <MoneyInput value={mixTot?.spend} onChange={setMixTotal} readOnly={!mixLocked} className={`w-24 rounded-md border border-gray-300 px-1.5 py-0.5 ${mixLocked ? '' : 'bg-gray-50 text-gray-600'} ${focusRing}`} />
+              </label>
+            ) : !inTarget ? (
+              <label className="flex shrink-0 items-center gap-1">
+                <span className="text-gray-700">Total planned spend</span>
+                <span className="text-gray-500">$</span>
+                <MoneyInput value={budgetInput} onChange={v => setBudget(Math.max(0, v))} className={`w-24 rounded-md border border-gray-300 px-1.5 py-0.5 ${focusRing}`} />
               </label>
             ) : (
               <label className="flex shrink-0 items-center gap-1.5">
@@ -523,7 +602,9 @@ export default function PaidMediaForecast() {
               </label>
             )}
             <span className="shrink-0 font-medium text-gray-900" data-testid="bar-readout">
-              {!inTarget
+              {mix
+                ? `Expected: ${fInt(mixTot?.base)} ${convLower}` // a sum only: no blended cost in All Channels
+                : !inTarget
                 ? `Expected: ${fInt(ens.ok ? ens.conv : NaN)} ${convLower} · ${costLabel} ${fMoney2(ens.ok ? ens.cpa : NaN)}`
                 : `Expected budget: ${fMoney(solved?.base.ok ? solved.base.budget : NaN)}`}
             </span>
@@ -583,10 +664,11 @@ export default function PaidMediaForecast() {
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium">Channel</span>
-              <select value={channel} onChange={e => setChannel(e.target.value)} className="rounded-md border border-gray-300 bg-white px-2 py-1">
+              <select value={mix ? MIX : channel} onChange={e => selectChannel(e.target.value)} className="rounded-md border border-gray-300 bg-white px-2 py-1">
+                {canMix && <option value={MIX}>All Channels</option>}
                 {listed.map(r => <option key={r.channel} value={r.channel}>{r.enough ? r.channel : `${r.channel} (new, ${r.days} days)`}</option>)}
               </select>
-              {!waiting && <span className="text-gray-500">{series.length} days, pace {fMoney(pace)}/day (your 30-day avg. spend)</span>}
+              {!waiting && !mix && <span className="text-gray-500">{series.length} days, pace {fMoney(pace)}/day (your 30-day avg. spend)</span>}
             </div>
             {qa.some(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude') && (
               <p className="mt-2 text-sm text-gray-500">
@@ -594,7 +676,7 @@ export default function PaidMediaForecast() {
                 <button type="button" onClick={() => setNewChoice(c => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== 'exclude')))} className="text-blue-600 underline">Add back</button>
               </p>
             )}
-            {newSelected && (() => {
+            {newSelected && !mix && (() => {
               const r = qaOf(channel);
               const others = listed.filter(o => o.channel !== channel);
               const opts = [
@@ -626,7 +708,7 @@ export default function PaidMediaForecast() {
       </Card>
       </div>
 
-      {rows && !waiting && (<>
+      {rows && (mix || !waiting) && (<>
       {/* == scenario == */}
       <Card>
         <Eyebrow icon={SlidersHorizontal}>Scenario inputs</Eyebrow>
@@ -641,11 +723,12 @@ export default function PaidMediaForecast() {
         <div className="grid gap-6 md:grid-cols-2">
           <div>
             <div className="mb-3 inline-flex rounded-md border border-gray-300 p-0.5" role="group" aria-label="Planning mode">
-              {[['budget', 'Plan from budget'], ['target', 'Hit a target goal']].map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setPlanMode(k)} aria-pressed={planMode === k} className={`rounded px-3 py-1 text-sm ${planMode === k ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>
+              {[['budget', 'Plan from budget'], ...(mix ? [] : [['target', 'Hit a target goal']])].map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setPlanMode(k)} aria-pressed={mix ? k === 'budget' : planMode === k} className={`rounded px-3 py-1 text-sm ${(mix ? k === 'budget' : planMode === k) ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>
               ))}
             </div>
-            {!inTarget ? (
+            {/* In All Channels, each channel's spend is set in the table below. */}
+            {mix ? null : !inTarget ? (
               <>
                 <span className="block text-sm text-gray-700">Total planned spend</span>
                 <div className="mt-1 flex items-center gap-2">
@@ -682,8 +765,8 @@ export default function PaidMediaForecast() {
             {(horizon === 365 || horizon === 180) && (
               // History is the days of data for the selected channel: what the models run on.
               // The "Based on N days ... 1-year projection" wording is for 1 year only; 180 days always gets the directional note.
-              <p role="note" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{horizon === 365 && series.length < 365
-                ? `Based on ${fInt(series.length)} days of data. Annual seasonality (like Q4 spikes) is not factored into this 1-year projection.`
+              <p role="note" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{horizon === 365 && (mix ? mixMinDays : series.length) < 365
+                ? `Based on ${fInt(mix ? mixMinDays : series.length)} days of data. Annual seasonality (like Q4 spikes) is not factored into this 1-year projection.`
                 : 'Directional estimate only. Forecasts beyond 90 days do not adjust for annual seasonality.'}</span></p>
             )}
             {hasRevenue && (
@@ -701,13 +784,13 @@ export default function PaidMediaForecast() {
         </div>
         <div className="mt-5 space-y-4 border-t border-gray-100 pt-4 text-sm">
           <p className="text-xs font-bold uppercase tracking-wide text-gray-900">Optional</p>
-          {(!dsOn || !stressOn) && (
+          {((!dsOn && !mix) || !stressOn) && (
             <div className="flex flex-wrap gap-x-6 gap-y-2">
-              {!dsOn && <button type="button" onClick={() => setDsOn(true)} className="text-blue-600 underline">+ Add downstream pipeline stage (e.g., MQLs, SQLs)</button>}
+              {!dsOn && !mix && <button type="button" onClick={() => setDsOn(true)} className="text-blue-600 underline">+ Add downstream pipeline stage (e.g., MQLs, SQLs)</button>}
               {!stressOn && <button type="button" onClick={() => setStressOn(true)} className="text-blue-600 underline">+ Stress-test CPC / CVR assumptions</button>}
             </div>
           )}
-          {dsOn && (
+          {dsOn && !mix && (
             <div className="flex flex-wrap items-end gap-3">
               <label className="block">
                 <span className="text-gray-700">Stage name</span>
@@ -752,6 +835,132 @@ export default function PaidMediaForecast() {
         </ul>
       </Accordion>
 
+      {/* == All Channels: budget mix table (Layer 3) == */}
+      {mix && mixRows && (() => {
+        const scen = mixScenario(mixSel);
+        const scenName = { cons: 'Conservative', base: 'Expected', stretch: 'Stretch' }[scen];
+        const costHead = /^[A-Z]{3}$/.test(costLabel) ? costLabel : costLabel.charAt(0).toLowerCase() + costLabel.slice(1);
+        const hi = k => (k === scen ? 'bg-[#EFF6FF]' : '');
+        const total = mixTot.spend;
+        const perDay = v => v / horizon;
+        const dm = v => `${fMoney(perDay(v))}/d · ${fMoney(perDay(v) * DAYS_PER_MONTH)}/m`; // /m = /d x 30.4375, the average days per month
+        const anyBrand = mixRows.some(r => r.included && r.brand);
+        const frozen = 'sticky left-0 z-10 min-w-[230px] bg-white shadow-[inset_-1px_0_0_#e5e7eb,6px_0_8px_-6px_rgba(0,0,0,0.12)]';
+        const num = 'px-3 py-2 text-right tabular-nums';
+        return (
+          <Card>
+            <style>{SLIM_RANGE_CSS}</style>
+            <Eyebrow icon={Layers}>All Channels</Eyebrow>
+            {/* toolbar: one row at 1024px and wider */}
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm lg:flex-nowrap">
+              <div className="flex flex-wrap items-center gap-3 lg:flex-nowrap">
+                <label className="flex shrink-0 items-center gap-1.5">
+                  <span className="text-gray-700">Total planned spend</span>
+                  <span className="text-gray-500">$</span>
+                  <MoneyInput value={total} onChange={setMixTotal} readOnly={!mixLocked} className={`w-28 rounded-md border border-gray-300 px-2 py-1 ${mixLocked ? 'bg-white' : 'bg-gray-50 text-gray-600'} ${focusRing}`} />
+                </label>
+                <button type="button" role="switch" aria-checked={mixLocked} onClick={() => setMixLocked(v => !v)} className={`flex shrink-0 items-center gap-2 rounded-md px-1 py-1 text-gray-700 ${focusRing}`}>
+                  <span className={`relative inline-block h-4 w-7 rounded-full transition-colors ${mixLocked ? 'bg-blue-600' : 'bg-gray-300'}`}><span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${mixLocked ? 'left-3.5' : 'left-0.5'}`} /></span>
+                  Lock total budget
+                </button>
+                <button type="button" onClick={resetMixToPace} className={`shrink-0 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-gray-700 hover:bg-gray-50 ${focusRing}`}>Reset to 30-day avg.</button>
+              </div>
+              <div className="inline-flex shrink-0 rounded-md border border-gray-300 p-0.5" role="group" aria-label="Scenario">
+                {[['all', 'All'], ['cons', 'Conservative'], ['base', 'Expected'], ['stretch', 'Stretch']].map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => setMixSel(k)} aria-pressed={mixSel === k} className={`rounded px-2.5 py-1 ${focusRing} ${mixSel === k ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>
+                ))}
+              </div>
+            </div>
+            {/* table: frozen Channel column, scrolls sideways inside this box only */}
+            <div className="mt-4 overflow-x-auto rounded-lg border border-gray-200">
+              <table className="w-full min-w-[1040px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
+                    <th scope="col" className={`${frozen} px-3 py-2 text-left font-semibold`}>Channel</th>
+                    <th scope="col" className="py-2 pl-[28px] pr-3 text-left font-semibold">Planned spend</th>
+                    <th scope="col" className={`${num} font-semibold ${hi('cons')}`}>Conservative</th>
+                    <th scope="col" className={`${num} font-semibold ${hi('base')}`}>Expected</th>
+                    <th scope="col" className={`${num} font-semibold ${hi('stretch')}`}>Stretch</th>
+                    <th scope="col" className={`${num} font-semibold bg-[#EFF6FF]`}>{`${scenName} ${costHead}`}</th>
+                    <th scope="col" className={`${num} font-semibold bg-[#EFF6FF]`}>{`${scenName} ${valueLabel.toLowerCase()}`}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mixRows.map(r => {
+                    const label = r.brand ? 'Marked as a brand channel. Select to change.' : 'Not marked as a brand channel. Select to change.';
+                    const name = (
+                      <span className="flex items-center gap-0.5 font-medium text-gray-900">
+                        <span>{r.channel}</span>
+                        <button type="button" onClick={() => toggleBrand(r.channel, r.brand)} aria-pressed={r.brand} aria-label={label} title={label}
+                          className={`rounded px-0.5 text-base leading-none ${focusRing} ${r.brand ? 'text-amber-500' : 'text-gray-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}>*</button>
+                      </span>
+                    );
+                    if (r.notIncluded) {
+                      return (
+                        <tr key={r.channel} className="group border-b border-gray-100 text-gray-400">
+                          <td className={`${frozen} px-3 py-2`}>{name}</td>
+                          <td colSpan={6} className="py-2 pl-[28px] pr-3">Not included</td>
+                        </tr>
+                      );
+                    }
+                    const share = total > 0 ? r.budget / total : NaN;
+                    // Slider ceiling. Locked: 0 to Total. Unlocked: max(2 x budget, 3 x pace x horizon), a judgment call.
+                    const max = mixLocked ? total : Math.max(2 * r.budget, isNum(r.pace) ? 3 * r.pace * horizon : 0, 1);
+                    return (
+                      <tr key={r.channel} className="group border-b border-gray-100">
+                        <td className={`${frozen} px-3 py-2`}>
+                          <div className="flex items-center justify-between gap-2">
+                            {name}
+                            <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{isNum(share) ? `${(share * 100).toFixed(1)}%` : 'n/a'}</span>
+                          </div>
+                          <input type="range" min={0} max={Math.round(max)} step={1} value={Math.min(r.budget, Math.round(max))} onChange={e => moveChannel(r.channel, Number(e.target.value))} aria-label={`${r.channel} planned spend slider`} className="pmf-slim-range mt-2 w-full" />
+                        </td>
+                        <td className="py-2 pl-[28px] pr-3 align-top">
+                          <MoneyInput prefix="$" value={r.budget} onChange={v => moveChannel(r.channel, v)} label={`${r.channel} planned spend`} className={`w-28 border-0 border-b border-dashed border-gray-400 bg-transparent px-0 py-0.5 font-medium text-gray-900 ${focusRing}`} />
+                          <p className="mt-0.5 whitespace-nowrap text-xs text-gray-500">{dm(r.budget)}</p>
+                        </td>
+                        <td className={`${num} ${hi('cons')}`}>{fInt(r.cons)}</td>
+                        <td className={`${num} ${hi('base')}`}>{fInt(r.base)}</td>
+                        <td className={`${num} ${hi('stretch')}`}>{fInt(r.stretch)}</td>
+                        <td className={`${num} bg-[#EFF6FF]`}>{fMoney2(r.cost)}</td>
+                        <td className={`${num} bg-[#EFF6FF]`}>
+                          <span className="block">{fMoney(r.value)}</span>
+                          <span className="block text-xs text-gray-500">{isNum(r.ratio) ? `${fX(r.ratio)} ${ratioLower}` : 'n/a'}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  {/* Additive totals only: no blended cost or ratio is computed for this view. */}
+                  <tr className="border-t-2 border-gray-300 font-semibold text-gray-900">
+                    <th scope="row" className={`${frozen} px-3 py-2 text-left`}>Total</th>
+                    <td className="py-2 pl-[28px] pr-3">
+                      <span className="block">{fMoney(total)}</span>
+                      <span className="block whitespace-nowrap text-xs font-normal text-gray-500">{dm(total)}</span>
+                    </td>
+                    <td className={`${num} ${hi('cons')}`}>{fInt(mixTot.cons)}</td>
+                    <td className={`${num} ${hi('base')}`}>{fInt(mixTot.base)}</td>
+                    <td className={`${num} ${hi('stretch')}`}>{fInt(mixTot.stretch)}</td>
+                    <td className={`${num} bg-[#EFF6FF]`}>n/a</td>
+                    <td className={`${num} bg-[#EFF6FF]`}>{fMoney(mixTot.value)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            {anyBrand && <p className="mt-3 text-xs text-gray-600">* Brand channels or efforts should not be measured against acquisition channels. In growth stages, brand spend can't be tied to acquisition results through attribution; measure it with holdouts and incrementality tests.</p>}
+            <Accordion title="Why the totals don't show a blended CPA or pipeline-to-spend">
+              <ul style={{ margin: 0, paddingLeft: 20, listStyleType: 'disc' }}>
+                <li style={{ marginBottom: 6 }}><b>Additive totals only:</b> The total row sums spend, conversions, and pipeline, while keeping CPA and pipeline-to-spend isolated per channel.</li>
+                <li style={{ marginBottom: 6 }}><b>No blended averages:</b> Averaging efficiency across channels lets a low-cost channel mask an underperforming one, hiding where to shift the budget.</li>
+                <li><b>Brand isn't direct response:</b> Brand spend builds demand over a longer window and rarely gets last click credit. Evaluate it with holdout or incrementality tests rather than acquisition CPA.</li>
+              </ul>
+            </Accordion>
+          </Card>
+        );
+      })()}
+
+      {!mix && (<>
       {/* == KPIs == */}
       {warnings.map(w => <p key={w} className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{w}</p>)}
       {ens.ok ? (() => {
@@ -1023,19 +1232,23 @@ export default function PaidMediaForecast() {
         );
       })()}
 
+      </>)}
+
       {/* == live .xlsx export (closed by default) == */}
       <Accordion title="Export live model & template (.xlsx)" teaser="Excel & Google Sheets compatible" marginTop={24}>
         <p>Every number is driven by live formulas, not static values. Change your budget, expected model, or assumptions and the entire forecast recalculates automatically. Opens directly in Excel and Google Sheets.</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" onClick={exportCurrent} disabled={!ens.ok || !!xlsxBusy || (inTarget && !solved?.base.ok)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300">{xlsxBusy === 'current' ? 'Preparing...' : 'Download Current Forecast (.xlsx)'}</button>
+          <button type="button" onClick={exportCurrent} disabled={mix || !ens.ok || !!xlsxBusy || (inTarget && !solved?.base.ok)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300">{xlsxBusy === 'current' ? 'Preparing...' : 'Download Current Forecast (.xlsx)'}</button>
           <button type="button" onClick={exportTemplate} disabled={!!xlsxBusy} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-400">{xlsxBusy === 'template' ? 'Preparing...' : 'Download Blank Template (.xlsx)'}</button>
         </div>
-        {!ens.ok && <p className="mt-2 text-xs text-gray-500">Get a forecast above to export it. Turn on at least one model.</p>}
+        {mix && <p className="mt-2 text-xs text-gray-500">Pick a channel to download its forecast workbook.</p>}
+        {!mix && !ens.ok && <p className="mt-2 text-xs text-gray-500">Get a forecast above to export it. Turn on at least one model.</p>}
         {ens.ok && inTarget && !solved?.base.ok && <p className="mt-2 text-xs text-gray-500">Set a reachable target to download this forecast.</p>}
         {xlsxError && rows && <p className="mt-2 text-xs text-red-700">{xlsxError}</p>}
       </Accordion>
 
       {/* == advanced: model methodology and expected model (closed by default) == */}
+      {!mix && (
       <Accordion title="Advanced: Model methodology">
           <div>
 
@@ -1153,6 +1366,7 @@ export default function PaidMediaForecast() {
             </div>
           </div>
       </Accordion>
+      )}
       </>)}
     </div>
   );
