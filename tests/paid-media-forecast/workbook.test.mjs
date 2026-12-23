@@ -30,10 +30,10 @@ test('no formula anywhere references a sheet called Daily', () => {
   assert.deepEqual(hits, []);
 });
 
-test('The_Math ends with "Daily schedule (helper)": heading, then the day rows through day 365', () => {
+test('The_Math ends with "Daily breakdown (helper)": heading, then the day rows through day 365', () => {
   const ms = build().getWorksheet('The_Math');
   let head = 0;
-  ms.eachRow((r, n) => { if (r.getCell(1).value === 'Daily schedule (helper)') head = n; });
+  ms.eachRow((r, n) => { if (r.getCell(1).value === 'Daily breakdown (helper)') head = n; });
   assert.ok(head > 0, 'heading present');
   const firstDay = head + 4;
   assert.equal(ms.getCell(`A${firstDay}`).value, 1);
@@ -43,11 +43,11 @@ test('The_Math ends with "Daily schedule (helper)": heading, then the day rows t
   ms.eachRow((r, n) => { if (n > head && n < firstDay - 1) assert.ok(typeof r.getCell(1).value !== 'string' || /^Day by day/.test(r.getCell(1).value)); });
 });
 
-test('Forecast: Weekly schedule, then Monthly schedule with 13 month rows', () => {
+test('Forecast: Weekly breakdown, then Monthly breakdown with 13 month rows', () => {
   const fc = build().getWorksheet('Forecast');
   const titles = [];
-  fc.eachRow((r, n) => { const v = r.getCell(1).value; if (v === 'Weekly schedule' || v === 'Monthly schedule') titles.push([v, n]); });
-  assert.deepEqual(titles.map(t => t[0]), ['Weekly schedule', 'Monthly schedule']);
+  fc.eachRow((r, n) => { const v = r.getCell(1).value; if (v === 'Weekly breakdown' || v === 'Monthly breakdown') titles.push([v, n]); });
+  assert.deepEqual(titles.map(t => t[0]), ['Weekly breakdown', 'Monthly breakdown']);
   const m = titles[1][1];
   assert.equal(fc.getCell(`R${m + 1}`).value, 'Month start');
   assert.equal(fc.getCell(`A${m + 2}`).value, 'Total');

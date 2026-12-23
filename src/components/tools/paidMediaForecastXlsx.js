@@ -209,7 +209,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   mw.line('stressConv', 'Stress test: conversion factor', `=MAX(0,1+${ref('cvrChg')})`, FMT.num4, 'calc', '1 = no change.');
   mw.line('totA', 'Model A forecast (total)', E(`${ref('a')}*POWER(${ref('target')}*${ref('stressSpend')},${ref('b')})*${ref('hz')}*${ref('stressConv')}`), FMT.dec, 'calc', 'a x (planned daily spend x spend factor) ^ b x horizon days x conversion factor');
   mw.line('totB', 'Model B forecast (total)', E(`${ref('budget')}/${ref('adjCpc')}*MAX(0,${ref('adjCvr')})`), FMT.dec, 'calc', '(budget / adjusted CPC) x adjusted CVR');
-  mw.line('totC', 'Model C forecast (total)', null, FMT.dec, 'calc', 'Sum of the day-by-day values in the Daily schedule (helper) below.'); // formula set once the daily rows are placed
+  mw.line('totC', 'Model C forecast (total)', null, FMT.dec, 'calc', 'Sum of the day-by-day values in the Daily breakdown (helper) below.'); // formula set once the daily rows are placed
   mw.line('totD', 'Model D forecast (total)', E(`IF(${ref('cpaD')}>0,${ref('budget')}/${ref('cpaD')}*${ref('stressSpend')}*${ref('stressConv')},"")`), FMT.dec, 'calc', 'budget / cost per conversion used x both stress factors');
   mw.line('target', 'Planned daily spend', E(`IF(${ref('hz')}>0,${ref('budget')}/${ref('hz')},0)`), FMT.money2, 'calc', 'Total planned spend divided by horizon days.');
   mw.line('dsOn', 'Downstream stage active', `=IF(AND(${ref('dsName')}<>"",N(${ref('dsRate')})>0),1,0)`, FMT.int, 'calc');
@@ -327,11 +327,11 @@ export function buildForecastWorkbook(ExcelJS, p) {
   }
   [12, 11, 12, 10, 12, 12, 18, 13, 14, 12, 13, 13, 15, 18].forEach((w, k) => { hd.getColumn(k + 1).width = w; });
 
-  // ---------------- Daily schedule (helper), at the bottom of The_Math ----------------
+  // ---------------- Daily breakdown (helper), at the bottom of The_Math ----------------
   // The day-by-day rows the Forecast tab adds up by week and by month. Nothing a reader needs to look at.
   const DS = mw.row + 1; // one blank row after the last The_Math section
-  set(ms, `A${DS}`, 'Daily schedule (helper)', { bold: true, size: 12, color: C.title });
-  set(ms, `A${DS + 1}`, 'Day by day schedule the Forecast tab adds up by week. Rows past the horizon stay blank.', { italic: true, color: C.muted });
+  set(ms, `A${DS}`, 'Daily breakdown (helper)', { bold: true, size: 12, color: C.title });
+  set(ms, `A${DS + 1}`, 'Day by day breakdown the Forecast tab adds up by week and month. Rows past the horizon stay blank.', { italic: true, color: C.muted });
   const DH = ['Day', 'Date', 'Week', 'Planned spend', 'Model A', 'Model B', 'Model C', 'Model D', 'Conservative', 'Expected', 'Stretch', 'Downstream conservative', 'Downstream expected', 'Downstream stretch'];
   DH.forEach((h, k) => set(ms, ms.getCell(DS + 3, k + 1).address, h, { kind: 'head' }));
   const D0 = DS + 4, D1 = D0 + MAX_DAYS - 1;
@@ -394,7 +394,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
     if (detail) set(fc, `C${r}`, detail, { color: C.muted });
   });
   set(fc, 'A3', `=${ref('matchNote')}`, { italic: true, color: 'FF374151' });
-  set(fc, `A${TITLE}`, 'Weekly schedule', { bold: true, size: 12, color: C.title });
+  set(fc, `A${TITLE}`, 'Weekly breakdown', { bold: true, size: 12, color: C.title });
 
   const HEADS = {
     [cP]: 'Period', [cDays]: 'Days', [cSp]: 'Planned spend', [cFl]: 'Conservative', [cBase]: 'Expected', [cCe]: 'Stretch',
@@ -418,7 +418,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
     for (const [sc, col] of [['cons', cFl], ['base', cBase], ['stretch', cCe]]) {
       set(fc, `${col}${r}`, `=IF(OR(${blank},${anyUse}=0),"",SUMIFS(${dr(dailyCol[sc])},${dr('C')},${w}))`, { fmt: FMT.int, bold: sc === 'base' });
     }
-    // Downstream landing each week (lag applied in the daily schedule).
+    // Downstream landing each week (lag applied in the daily breakdown).
     for (const [col, dk] of [[cDsC, 'dsC'], [cDsE, 'dsE'], [cDsS, 'dsS']]) {
       set(fc, `${col}${r}`, `=IF(OR(${blank},${ref('dsOn')}<>1),"",SUMIFS(${dr(dailyCol[dk])},${dr('C')},${w}))`, { fmt: FMT.int });
     }
@@ -444,9 +444,9 @@ export function buildForecastWorkbook(ExcelJS, p) {
   set(fc, `${cRoas}${T}`, `=IF(${cRev}${T}="","",IF(${cSp}${T}>0,${cRev}${T}/${cSp}${T},""))`, { fmt: FMT.x, bold: true });
   for (const c of cols) fc.getCell(`${c}${T}`).border = { top: thin, bottom: thin };
 
-  // Monthly schedule: the same daily rows rolled up by calendar month. Partial first and last months show their days.
+  // Monthly breakdown: the same daily rows rolled up by calendar month. Partial first and last months show their days.
   const MTITLE = F1 + 2, MHDR = MTITLE + 1, MT = MHDR + 1, M0 = MT + 1, M1 = M0 + MAX_MONTHS - 1;
-  set(fc, `A${MTITLE}`, 'Monthly schedule', { bold: true, size: 12, color: C.title });
+  set(fc, `A${MTITLE}`, 'Monthly breakdown', { bold: true, size: 12, color: C.title });
   for (const c of cols) set(fc, `${c}${MHDR}`, c === cStart ? 'Month start' : HEADS[c], { kind: 'head' });
   const mBaseRange = `$${cBase}$${M0}:$${cBase}$${M1}`;
   const first = `(${ref('last')}+1)`, end = `(${ref('last')}+${ref('hz')})`;

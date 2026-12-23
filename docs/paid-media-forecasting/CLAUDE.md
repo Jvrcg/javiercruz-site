@@ -132,11 +132,11 @@ Read `docs/paid-media-forecasting/SPEC.md` first. It is the source of truth; thi
 
 ## Layer 4: Workbook restructure and sync (SPEC.md section 6)
 
-**Build** the tab order, move Daily into `The_Math`, add the Monthly schedule and the Models tab, and handle target-mode export and 180 days.
+**Build** the tab order, move Daily into `The_Math`, add the Monthly breakdown and the Models tab, and handle target-mode export and 180 days.
 
 **Acceptance**
 - **Tabs, exactly:** `Forecast`, `Models`, `Assumptions`, `Historical_Data`, `The_Math`. There is no `Daily` tab.
-- `The_Math` ends with "Daily schedule (helper)", and no formula anywhere references a sheet called `Daily`.
+- `The_Math` ends with "Daily breakdown (helper)", and no formula anywhere references a sheet called `Daily`.
 - **Weekly and Monthly totals:**
   - The Weekly rows sum to the Forecast summary totals.
   - The Monthly rows sum to the same totals, and the monthly day counts sum to the horizon.

@@ -217,7 +217,7 @@ export default function PaidMediaForecast() {
   const canMix = channels.length >= 2;
   const mix = mixOn && canMix;
   const selectChannel = v => { if (v === MIX) setMixOn(true); else { setMixOn(false); setChannel(v); } };
-  const [mixLocked, setMixLocked] = useState(false);
+  const [mixLocked, setMixLocked] = useState(true); // Lock total budget starts on
   const [mixSel, setMixSel] = useState('base'); // 'all' | 'cons' | 'base' | 'stretch'
   const newSelected = isNew(channel);
   const waiting = newSelected && choiceOf(channel) === 'wait';
@@ -848,7 +848,8 @@ export default function PaidMediaForecast() {
         const frozen = 'sticky left-0 z-10 min-w-[230px] bg-white shadow-[inset_-1px_0_0_#e5e7eb,6px_0_8px_-6px_rgba(0,0,0,0.12)]';
         const num = 'px-3 py-2 text-right tabular-nums';
         return (
-          <Card>
+          // Wider than the page column on large screens, so all 7 columns fit without sideways scrolling.
+          <Card className="lg:relative lg:left-1/2 lg:w-[min(1120px,calc(100vw-3rem))] lg:-translate-x-1/2">
             <style>{SLIM_RANGE_CSS}</style>
             <Eyebrow icon={Layers}>All Channels</Eyebrow>
             {/* toolbar: one row at 1024px and wider */}

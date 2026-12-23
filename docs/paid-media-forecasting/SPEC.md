@@ -195,6 +195,7 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
 - **Right:** scenario selector `All | Conservative | Expected | Stretch`, default `Expected`.
 
 ### 5.4 Lock total budget (push and pull)
+- **Starts on.**
 - **When locked** and one channel moves to `x`:
   - Distribute the remainder `R = Total - x` across the other included channels in proportion to their current budgets.
   - If all the others are 0, split `R` equally.
@@ -242,21 +243,22 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
     - "**Additive totals only:** The total row sums spend, conversions, and pipeline, while keeping CPA and pipeline-to-spend isolated per channel."
     - "**No blended averages:** Averaging efficiency across channels lets a low-cost channel mask an underperforming one, hiding where to shift the budget."
     - "**Brand isn't direct response:** Brand spend builds demand over a longer window and rarely gets last click credit. Evaluate it with holdout or incrementality tests rather than acquisition CPA."
+- **Width:** on large screens (1024px and up) the All Channels card is wider than the page column, up to 1120px, centered, so all 7 columns fit without sideways scrolling.
 - **Responsive:** the table scrolls horizontally inside its container with the frozen column, and the page itself never overflows.
 
 ## 6. Layer 4: Workbook restructure and sync (`paidMediaForecastXlsx.js`)
 
 - **Tabs, in this order:** `Forecast`, `Models`, `Assumptions`, `Historical_Data`, `The_Math`.
-  - Remove the `Daily` tab. Move its rows, unchanged, to the bottom of `The_Math` under a heading `Daily schedule (helper)`, and repoint every formula. There is no daily forecast anywhere a reader would look.
+  - Remove the `Daily` tab. Move its rows, unchanged, to the bottom of `The_Math` under a heading `Daily breakdown (helper)`, and repoint every formula. There is no daily forecast anywhere a reader would look.
 - **Forecast tab:**
-  - Summary as today, then a **Weekly schedule** (as today), then a **Monthly schedule** by calendar month. Each month shows its day count; partial first and last months are labeled by their days.
-  - Both schedules include planned spend, Conservative, Expected and Stretch conversions, the three downstream columns, value and cost, plus the existing Trajectory bars.
+  - Summary as today, then a **Weekly breakdown** (as today), then a **Monthly breakdown** by calendar month. Each month shows its day count; partial first and last months are labeled by their days.
+  - Both breakdowns include planned spend, Conservative, Expected and Stretch conversions, the three downstream columns, value and cost, plus the existing Trajectory bars.
   - **No insight line** in the workbook. The plain-English banner stays in the web app.
 - **Models tab:** one block per model with:
   - a plain-English description reused word for word from the "How these models work" modal (no new copy)
   - live formula results: total conversions, cost per conversion, value, whether it's on, and whether it currently sets Conservative, Expected or Stretch
 - **Target mode export:** Total planned spend = the Expected solved budget (3.5). No other workbook change.
-- **180 days:** confirm schedules, the monthly roll-up and the downstream columns at 180.
+- **180 days:** confirm the breakdowns, the monthly roll-up and the downstream columns at 180.
 - **Parity:** every value the workbook shows must equal the engine within a relative 1e-6 after a full recalculation (LibreOffice or Excel), with zero formula errors. This covers the blank template (all summary values blank) and pasted, shuffled data.
 - **All Channels export:** not in scope. In the All Channels view the export section shows `[COPY TO APPROVE]` "Pick a channel to download its forecast workbook."
 
