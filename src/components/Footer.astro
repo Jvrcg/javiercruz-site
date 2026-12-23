@@ -1,6 +1,9 @@
 ---
 const year = new Date().getFullYear();
+import { FOOTER_FORM_TYPES, MESSAGE_MAX_LENGTH } from '../lib/footerForm';
+
 const isContactPage = Astro.url.pathname.replace(/\/$/, '') === '/contact';
+const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
 
 const navLinks = [
   { href: '/', label: 'Home' },
@@ -24,24 +27,57 @@ const personSchema = {
 ---
 
 {!isContactPage && (
-  <section class="bg-[#f8f8f7] border-t border-[#e5e5e3] py-6" aria-labelledby="newsletter-heading-banner">
-    <div class="max-w-4xl mx-auto px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <div>
-        <h2 id="newsletter-heading-banner" class="text-base font-semibold text-gray-900 mb-1">
-          Notes from Page 2
+  <section class="bg-[#f8f8f7] border-t border-[#e5e5e3] py-8" aria-labelledby="footer-form-heading">
+    <div class="max-w-4xl mx-auto px-6 grid grid-cols-1 sm:grid-cols-5 gap-6">
+      <div class="sm:col-span-2">
+        <h2 id="footer-form-heading" class="text-base font-semibold text-gray-900 mb-1">
+          Feedback or questions?
         </h2>
         <p class="text-sm text-gray-600 max-w-md">
-          A monthly field report on performance marketing, experimentation, and what I'm learning running this site as an SEO lab.
+          Tell me what's working, what isn't for you and/or if you would like to see any updates to it.
         </p>
       </div>
-      <a
-        href="https://notesfrompage2.beehiiv.com/subscribe"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="flex-shrink-0 bg-blue-600 text-white px-5 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors text-center text-sm"
-      >
-        Subscribe
-      </a>
+
+      <div class="sm:col-span-3">
+        <form id="footer-form" class="space-y-3" novalidate data-sitekey={turnstileSiteKey} data-max={MESSAGE_MAX_LENGTH}>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="footer-form-type" class="block text-sm font-medium text-gray-900 mb-1">Type</label>
+              <select id="footer-form-type" name="type" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900">
+                {FOOTER_FORM_TYPES.map((t) => <option value={t}>{t}</option>)}
+              </select>
+            </div>
+            <div>
+              <label for="footer-form-email" id="footer-form-email-label" class="block text-sm font-medium text-gray-900 mb-1">Email (optional, if you want a reply)</label>
+              <input id="footer-form-email" name="email" type="email" autocomplete="email" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900" aria-describedby="footer-form-email-error" />
+              <p id="footer-form-email-error" class="text-xs text-red-600 mt-1 hidden"></p>
+            </div>
+          </div>
+          <div>
+            <label for="footer-form-message" class="block text-sm font-medium text-gray-900 mb-1">Message</label>
+            <textarea id="footer-form-message" name="message" rows="3" maxlength={MESSAGE_MAX_LENGTH} class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900" aria-describedby="footer-form-message-error footer-form-counter"></textarea>
+            <div class="flex justify-between gap-3">
+              <p id="footer-form-message-error" class="text-xs text-red-600 mt-1 hidden"></p>
+              <p id="footer-form-counter" class="text-xs text-gray-500 mt-1 ml-auto"></p>
+            </div>
+          </div>
+          <div class="absolute -left-[9999px]" aria-hidden="true">
+            <label for="footer-form-company">Company</label>
+            <input id="footer-form-company" name="company" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+          <div id="footer-form-turnstile"></div>
+          <div class="flex items-center gap-3">
+            <button id="footer-form-submit" type="submit" class="bg-blue-600 text-white px-5 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors text-sm disabled:opacity-60">
+              Send
+            </button>
+            <p id="footer-form-status" class="text-sm text-gray-600" role="status" aria-live="polite"></p>
+          </div>
+        </form>
+        <div id="footer-form-success" class="hidden rounded-lg border border-green-200 bg-green-50 p-4" role="status" tabindex="-1">
+          <p class="font-semibold text-gray-900 mb-1">Thanks for reaching out.</p>
+          <p id="footer-form-success-reply" class="text-gray-600 text-sm hidden">I'll be in touch within 48 hours.</p>
+        </div>
+      </div>
     </div>
   </section>
 )}
@@ -114,3 +150,139 @@ const personSchema = {
     color: #ffffff;
   }
 </style>
+
+<script>
+    // Footer "Feedback / Let's talk" form. Turnstile loads only when someone starts using the form,
+    // so pages stay fast. The message is sent with the page title and path, so the email says which tool it came from.
+    const form = document.getElementById('footer-form') as HTMLFormElement | null;
+    if (form) {
+      const $ = (id: string) => document.getElementById(id) as HTMLElement;
+      const typeEl = $('footer-form-type') as HTMLSelectElement;
+      const emailEl = $('footer-form-email') as HTMLInputElement;
+      const emailLabel = $('footer-form-email-label');
+      const msgEl = $('footer-form-message') as HTMLTextAreaElement;
+      const counter = $('footer-form-counter');
+      const honeypot = $('footer-form-company') as HTMLInputElement;
+      const submit = $('footer-form-submit') as HTMLButtonElement;
+      const status = $('footer-form-status');
+      const success = $('footer-form-success');
+      const successReply = $('footer-form-success-reply');
+      const errEls: Record<string, HTMLElement> = { email: $('footer-form-email-error'), message: $('footer-form-message-error') };
+      const inputEls: Record<string, HTMLElement> = { email: emailEl, message: msgEl, type: typeEl };
+      const MAX = Number(form.dataset.max) || 600;
+      const siteKey = form.dataset.sitekey || '';
+      const win = window as any;
+
+      const syncType = () => {
+        const talk = typeEl.value === "Let's talk";
+        emailLabel.textContent = talk ? 'Email' : 'Email (optional, if you want a reply)';
+        emailEl.required = talk;
+      };
+      const syncCounter = () => {
+        const left = MAX - msgEl.value.length;
+        counter.textContent = `${left} character${left === 1 ? '' : 's'} remaining`;
+      };
+      typeEl.addEventListener('change', syncType);
+      msgEl.addEventListener('input', syncCounter);
+      syncType();
+      syncCounter();
+
+      // Turnstile, loaded on first use.
+      let token: string | null = null;
+      let widgetId: string | null = null;
+      let waiters: Array<(t: string | null) => void> = [];
+      const settle = (t: string | null) => { token = t; if (t) { waiters.forEach((w) => w(t)); waiters = []; } };
+      let started = false;
+      const startTurnstile = () => {
+        if (started) return;
+        started = true;
+        const render = () => {
+          widgetId = win.turnstile.render('#footer-form-turnstile', {
+            sitekey: siteKey,
+            theme: 'light',
+            appearance: 'interaction-only',
+            callback: (t: string) => settle(t),
+            'expired-callback': () => { token = null; if (widgetId !== null) win.turnstile.reset(widgetId); },
+            'error-callback': () => { token = null; },
+          });
+        };
+        if (win.turnstile) return render();
+        win.footerTurnstileReady = render;
+        const s = document.createElement('script');
+        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=footerTurnstileReady';
+        s.async = true;
+        document.head.appendChild(s);
+      };
+      form.addEventListener('focusin', startTurnstile);
+      form.addEventListener('pointerdown', startTurnstile);
+      const getToken = (ms: number) => token ? Promise.resolve(token) : new Promise<string | null>((resolve) => {
+        waiters.push(resolve);
+        setTimeout(() => resolve(token), ms);
+      });
+
+      const clearErrors = () => {
+        for (const k of Object.keys(errEls)) { errEls[k].textContent = ''; errEls[k].classList.add('hidden'); }
+        for (const el of Object.values(inputEls)) el.removeAttribute('aria-invalid');
+        status.textContent = '';
+        status.classList.remove('text-red-600');
+      };
+      const showErrors = (fields: Record<string, string>) => {
+        let first: HTMLElement | null = null;
+        for (const [k, m] of Object.entries(fields)) {
+          if (errEls[k]) { errEls[k].textContent = m; errEls[k].classList.remove('hidden'); }
+          if (inputEls[k]) { inputEls[k].setAttribute('aria-invalid', 'true'); first = first || inputEls[k]; }
+          if (!errEls[k]) { status.textContent = m; status.classList.add('text-red-600'); }
+        }
+        first?.focus();
+      };
+      const fail = (m: string) => { status.textContent = m; status.classList.add('text-red-600'); };
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearErrors();
+        const payload = {
+          type: typeEl.value,
+          message: msgEl.value.trim(),
+          email: emailEl.value.trim(),
+          pagePath: location.pathname,
+          pageTitle: document.title,
+          honeypot: honeypot.value,
+          turnstileToken: '',
+        };
+        const fields: Record<string, string> = {};
+        if (!payload.message) fields.message = 'Write a message.';
+        if (payload.type === "Let's talk" && !payload.email) fields.email = 'Add your email so I can reply.';
+        else if (payload.email && !emailEl.checkValidity()) fields.email = 'Enter a valid email address.';
+        if (Object.keys(fields).length) return showErrors(fields);
+
+        submit.disabled = true;
+        status.textContent = 'Sending...';
+        startTurnstile();
+        const t = await getToken(15000);
+        if (!t) { submit.disabled = false; return fail('Verification did not finish. Please try again.'); }
+        payload.turnstileToken = t;
+        try {
+          const res = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.success) {
+            win.dataLayer = win.dataLayer || [];
+            win.dataLayer.push({ event: 'footer_form_submit', form_type: payload.type, page_path: payload.pagePath });
+            form.classList.add('hidden');
+            successReply.classList.toggle('hidden', payload.type !== "Let's talk");
+            success.classList.remove('hidden');
+            success.focus();
+            return;
+          }
+          status.textContent = '';
+          if (data.fields) showErrors(data.fields);
+          else fail(data.message || 'Something went wrong sending your message. Please use the contact page instead.');
+        } catch {
+          fail('Something went wrong sending your message. Please use the contact page instead.');
+        }
+        // A Turnstile token works once, so get a fresh one for the next try.
+        token = null;
+        if (widgetId !== null && win.turnstile) win.turnstile.reset(widgetId);
+        submit.disabled = false;
+      });
+    }
+</script>
