@@ -6,7 +6,7 @@
 export const REQUIRED_COLS = ['date', 'spend', 'conversions'];
 export const OPTIONAL_COLS = ['clicks', 'impressions', 'revenue', 'channel'];
 const NUM_COLS = ['spend', 'impressions', 'clicks', 'conversions', 'revenue'];
-export const HORIZONS = [14, 30, 60, 90, 365];
+export const HORIZONS = [14, 30, 60, 90, 180, 365];
 export const DOW_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const ALL = '__all__';
 // Model C and Model D both need a 14-day window, so 14 days per channel is the floor.
@@ -492,6 +492,80 @@ export function ensemble(models, settings, budget, horizon, baseChoice = 'A') {
     floorRev: byKey[consKey].result.totalRev, ceilRev: byKey[stretchKey].result.totalRev,
     daily: { base: daily(baseKeys), cons: daily([consKey]), stretch: daily([stretchKey]) },
   };
+}
+
+// == Forward path at one budget ==
+// The four models (stress test applied) and the Conservative / Expected / Stretch scenarios for one total budget.
+// The tool's budget mode and the target-mode solver both run this, so the two always agree.
+// ctx (everything that does not depend on the budget):
+//   series, fit (fitPower), seas (seasonality), funnel (funnelAverages), pace, aov, horizon,
+//   hasClicks, partialReason (string when Models C and D sit out for a new channel, else ''),
+//   costChange, cvrChange, weight14, penalty, step (all fractions: 0.2 = 20%),
+//   elasticity (Model C), settings ({ A: { active }, ... }), baseChoice.
+export const MODEL_KEYS = ['A', 'B', 'C', 'D'];
+export function runForecast(ctx, budget) {
+  const { series, fit, seas, funnel, pace, aov, horizon, hasClicks, partialReason, costChange, cvrChange, weight14, penalty, step, elasticity, settings, baseChoice } = ctx;
+  const dailyTarget = horizon > 0 ? budget / horizon : 0;
+  const stress = stressFactors(costChange, cvrChange);
+  const sitOut = () => fail(partialReason);
+  const results = {
+    A: applyStress(modelA({ fit, dailyTarget: dailyTarget * stress.spend, horizon, aov }), stress.conv),
+    B: !hasClicks ? fail('Needs a clicks column in the uploaded file.')
+      : modelB({ funnel, budget, horizon, costLever: 'cpc', costChange, cvrChange }),
+    C: partialReason ? sitOut() : applyStress(modelC({ seas, series, dailyTarget: dailyTarget * stress.spend, pace, elasticity, horizon, aov }), stress.conv),
+    D: partialReason ? sitOut() : applyStress(modelD({ series, budget, horizon, pace, dailyTarget, weight14, penalty, step, aov }), stress.spend * stress.conv),
+  };
+  const ens = ensemble(MODEL_KEYS.map(key => ({ key, result: results[key] })), settings, budget, horizon, baseChoice);
+  return { results, ens, dailyTarget };
+}
+
+// == Backward solver (target mode) ==
+// Returns the smallest whole-dollar budget at which f(budget) >= target, or a reason it can't.
+// f is a scenario value from the exact forward path above (conversions, or a downstream stage landing in the period),
+// so a solved budget always round-trips through budget mode. f must be non-decreasing in budget.
+export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01 } = {}) {
+  if (!isNum(target) || !(target > 0)) return { ok: false, reason: 'invalid' };
+  const reached = b => { const v = f(b); return isNum(v) && v >= target; };
+  if (reached(0)) return { ok: true, budget: 0 };
+  let lo = 0, hi = hiStart;
+  while (!reached(hi)) {
+    lo = hi;
+    hi *= 2;
+    if (hi > hiMax) return { ok: false, reason: 'unreachable' };
+  }
+  while (hi - lo > tol) {
+    const mid = (lo + hi) / 2;
+    if (reached(mid)) hi = mid; else lo = mid;
+  }
+  // Bisection leaves hi a little above the exact crossing; the whole-dollar answer is the first dollar that reaches it.
+  let b = Math.ceil(hi);
+  while (b > 0 && reached(b - 1)) b -= 1;
+  return { ok: true, budget: b };
+}
+
+// Budget the scenario needs to reach a target. metric 'conv' = conversions over the horizon;
+// metric 'ds' = downstream stage landing inside the period (in-flight from past conversions included, see
+// downstreamSchedule). Returns { cons, base, stretch }, each a solveBudget result.
+// If Model A's exponent is not above 0, more budget does not add conversions on the curve, so Model A (and Model C
+// when it uses Model A's exponent) are left out of the solve. A scenario with no model left is 'unreachable'.
+export const SCENARIO_KEYS = ['cons', 'base', 'stretch'];
+export function solveContext(ctx) {
+  if (ctx.fit?.ok && ctx.fit.b > 0) return ctx;
+  const settings = { ...ctx.settings, A: { ...ctx.settings.A, active: false } };
+  if (ctx.useFitB !== false) settings.C = { ...settings.C, active: false };
+  return { ...ctx, settings };
+}
+export function solveScenarioBudgets(ctx, target, metric = 'conv', ds = null) {
+  const c = solveContext(ctx);
+  const pick = { cons: ['floorConv', 'consInPeriod'], base: ['conv', 'baseInPeriod'], stretch: ['ceilConv', 'stretchInPeriod'] };
+  const value = (key, budget) => {
+    const { ens } = runForecast(c, budget);
+    if (!ens.ok) return NaN;
+    if (metric !== 'ds') return ens[pick[key][0]];
+    const s = ds ? downstreamSchedule(c.series, ens, ds.rate, ds.lag, c.horizon) : null;
+    return s ? s[pick[key][1]] : NaN;
+  };
+  return Object.fromEntries(SCENARIO_KEYS.map(key => [key, solveBudget(b => value(key, b), target)]));
 }
 
 // == Data entry QA ==
