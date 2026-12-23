@@ -497,6 +497,32 @@ export function ensemble(models, settings, budget, horizon, baseChoice = 'A') {
 // == Forward path at one budget ==
 // The four models (stress test applied) and the Conservative / Expected / Stretch scenarios for one total budget.
 // The tool's budget mode and the target-mode solver both run this, so the two always agree.
+// == Per-channel inputs ==
+// Everything about one channel that comes from its own history only (strict channel isolation: no blending).
+// excluded: the dates left out of Model A's curve fit for this channel.
+export function channelBasics(rows, channel, excluded) {
+  const series = dailySeries(rows, channel);
+  const fit = fitPower(series.filter(d => !(excluded && excluded.has(d.date))));
+  const seas = seasonality(series);
+  const funnel = funnelAverages(series);
+  const pace = dailyPace(series);
+  return { series, fit, seas, funnel, pace, aov: isNum(funnel.aov) ? funnel.aov : 0 };
+}
+
+// The forward-path context for one channel. cs is that channel's own settings (weight14, penalty and step in percent),
+// g the shared ones: horizon, costChange and cvrChange (percent), hasClicks, partialReason.
+// The single-channel view and the All Channels table both build contexts here, so a channel's numbers are the same in both.
+export function forecastContext(b, cs, g) {
+  return {
+    series: b.series, fit: b.fit, seas: b.seas, funnel: b.funnel, pace: b.pace, aov: b.aov, horizon: g.horizon,
+    hasClicks: !!g.hasClicks, partialReason: g.partialReason || '',
+    costChange: g.costChange / 100, cvrChange: g.cvrChange / 100,
+    weight14: cs.weight14 / 100, penalty: cs.penalty / 100, step: cs.step / 100,
+    useFitB: cs.useFitB, elasticity: cs.useFitB ? (b.fit.ok ? b.fit.b : NaN) : cs.customElasticity,
+    settings: cs.settings, baseChoice: cs.baseChoice,
+  };
+}
+
 // ctx (everything that does not depend on the budget):
 //   series, fit (fitPower), seas (seasonality), funnel (funnelAverages), pace, aov, horizon,
 //   hasClicks, partialReason (string when Models C and D sit out for a new channel, else ''),

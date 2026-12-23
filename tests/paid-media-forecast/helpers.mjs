@@ -1,9 +1,9 @@
-// Test helpers: build the same inputs the component builds, then run the shared forward path (runForecast).
-// The component calls runForecast with a context built the same way, so these numbers are the tool's numbers.
+// Test helpers: build the same inputs the component builds (channelBasics + forecastContext), then run the shared
+// forward path (runForecast). The component uses the same calls, so these numbers are the tool's numbers.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  parseCsv, dailySeries, dailyPace, funnelAverages, fitPower, seasonality, isNum,
+  parseCsv, channelBasics, forecastContext,
   runForecast, downstreamSchedule, solveScenarioBudgets,
 } from '../../src/components/tools/paidMediaForecastMath.js';
 
@@ -21,18 +21,10 @@ export function makeContext(parsed, channel, opts = {}) {
     useFitB = true, customElasticity = 1, settings = DEFAULT_SETTINGS, baseChoice = 'A',
     excluded = new Set(), partialReason = '',
   } = opts;
-  const series = dailySeries(parsed.rows, channel);
-  const fit = fitPower(series.filter(d => !excluded.has(d.date)));
-  const seas = seasonality(series);
-  const funnel = funnelAverages(series);
-  const pace = dailyPace(series);
-  return {
-    series, fit, seas, funnel, pace, aov: isNum(funnel.aov) ? funnel.aov : 0, horizon,
-    hasClicks: !!parsed.columns.clicks, partialReason,
-    costChange: costChange / 100, cvrChange: cvrChange / 100,
-    weight14: weight14 / 100, penalty: penalty / 100, step: step / 100,
-    useFitB, elasticity: useFitB ? (fit.ok ? fit.b : NaN) : customElasticity, settings, baseChoice,
-  };
+  // The same two engine calls the component makes.
+  const b = channelBasics(parsed.rows, channel, excluded);
+  return forecastContext(b, { weight14, penalty, step, useFitB, customElasticity, settings, baseChoice },
+    { horizon, costChange, cvrChange, hasClicks: !!parsed.columns.clicks, partialReason });
 }
 
 export const defaultBudget = ctx => Math.round(ctx.pace * ctx.horizon * 1.25);

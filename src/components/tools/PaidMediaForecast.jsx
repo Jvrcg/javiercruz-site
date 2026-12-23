@@ -7,8 +7,8 @@ import {
   Upload, Target, Lightbulb, AlertTriangle, Clock, Copy, Check, Table2, Layers, SlidersHorizontal,
 } from 'lucide-react';
 import {
-  parseCsv, qaReport, MIN_DAYS, channelsOf, dailySeries, dailyPace, funnelAverages, futureDates,
-  weeklyView, periodTable, trailing, trailingDailyAvg, downstreamSchedule, fitPower, seasonality, runForecast, solveScenarioBudgets, solveContext, SCENARIO_KEYS, BASE_OPTIONS, isNum, HORIZONS, REQUIRED_COLS, OPTIONAL_COLS,
+  parseCsv, qaReport, MIN_DAYS, channelsOf, dailySeries, futureDates,
+  weeklyView, periodTable, trailing, trailingDailyAvg, downstreamSchedule, channelBasics, forecastContext, runForecast, solveScenarioBudgets, solveContext, SCENARIO_KEYS, BASE_OPTIONS, isNum, HORIZONS, REQUIRED_COLS, OPTIONAL_COLS,
 } from './paidMediaForecastMath.js';
 import { downloadForecastWorkbook } from './paidMediaForecastXlsx.js';
 
@@ -27,6 +27,13 @@ const MODELS = [
   { key: 'D', name: 'D. Trailing pace anchor', short: 'Pace anchor', color: '#7c3aed' },
 ];
 const DEFAULT_MODELS = { A: { active: true }, B: { active: true }, C: { active: true }, D: { active: true } };
+// Settings each channel keeps for itself (SPEC 5.1). budget null = the channel's default, round(pace x horizon x 1.25).
+// brand null = use the default from the channel's name until the user clicks the asterisk.
+const newChannelState = () => ({
+  budget: null, baseChoice: 'A', settings: DEFAULT_MODELS, useFitB: true, customElasticity: 1, weight14: 50, penalty: 5, step: 20,
+  excluded: new Set(), dsOn: false, dsName: '', dsPct: '', dsLag: '', brand: null,
+});
+const CHANNEL_DEFAULT = newChannelState();
 const SAMPLE_URL = '/data/syncflow_paid_media_forecast.csv';
 const SAMPLE_NAME = 'Syncflow Paid Media Forecast';
 const TEMPLATE = 'date,channel,spend,impressions,clicks,conversions,revenue\n2026-09-01,LinkedIn,1400.00,36800,200,45,9450.00\n2026-09-02,LinkedIn,1250.50,33100,182,41,8610.00\n';
@@ -166,19 +173,31 @@ export default function PaidMediaForecast() {
   const choiceOf = ch => newChoice[ch] || 'partial';
   const listed = qa.filter(r => !(isNew(r.channel) && choiceOf(r.channel) === 'exclude'));
   // Channels are always evaluated one at a time (no blended view). A file without a channel column is one series.
-  const series = useMemo(() => (rows ? dailySeries(rows, channel) : []), [rows, channel]);
+  // == per-channel state ==
+  // Each channel keeps its own budget and settings (channelState[channel]); switching away and back keeps them.
+  const [channelState, setChannelState] = useState({});
+  const cs = channelState[channel] || CHANNEL_DEFAULT;
+  // A setter for one per-channel field of the current channel. Takes a value or an updater, like a useState setter.
+  const setCs = key => v => setChannelState(m => {
+    const cur = m[channel] || newChannelState();
+    return { ...m, [channel]: { ...cur, [key]: typeof v === 'function' ? v(cur[key]) : v } };
+  });
+  const excluded = cs.excluded, setExcluded = setCs('excluded');
+  const basics = useMemo(() => channelBasics(rows || [], channel, excluded), [rows, channel, excluded]);
+  const series = basics.series;
   const newSelected = isNew(channel);
   const waiting = newSelected && choiceOf(channel) === 'wait';
   // Partial: Models C and D need a MIN_DAYS window, so they sit out for a new channel.
   const partial = newSelected && choiceOf(channel) === 'partial';
 
   // == scenario inputs ==
-  const [horizon, setHorizon] = useState(30);
-  const pace = useMemo(() => dailyPace(series), [series]);
+  const [horizon, setHorizonRaw] = useState(30);
+  // A horizon change resets every channel's budget to its own default (SPEC 5.1).
+  const setHorizon = h => { setHorizonRaw(h); setChannelState(m => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { ...v, budget: null }]))); };
+  const pace = basics.pace;
   const defaultBudget = isNum(pace) ? Math.round(pace * horizon * 1.25) : 0;
-  // The budget the user typed (budget mode). Target mode leaves it alone, so switching back keeps it.
-  const [budgetInput, setBudget] = useState(defaultBudget);
-  useEffect(() => { setBudget(defaultBudget); }, [defaultBudget]);
+  // The budget the user typed (budget mode), per channel. Target mode leaves it alone, so switching back keeps it.
+  const budgetInput = cs.budget ?? defaultBudget, setBudget = setCs('budget');
   // Planning mode: 'budget' = Plan from budget (forecast a budget), 'target' = Hit a target goal (solve for the budget).
   const [planMode, setPlanMode] = useState('budget');
   const [target, setTarget] = useState('');
@@ -204,10 +223,8 @@ export default function PaidMediaForecast() {
   const convLower = convLabel.toLowerCase();
   const costLabel = COST_LABELS[convLabel] || `Cost per ${convLower}`;
   const blendedCostLabel = /^[A-Z]{3}$/.test(costLabel) ? `Blended ${costLabel}` : `Blended ${costLabel.charAt(0).toLowerCase()}${costLabel.slice(1)}`;
-  const [dsOn, setDsOn] = useState(false);
-  const [dsName, setDsName] = useState('');
-  const [dsPct, setDsPct] = useState('');
-  const [dsLag, setDsLag] = useState('');
+  const { dsOn, dsName, dsPct, dsLag } = cs;
+  const setDsOn = setCs('dsOn'), setDsName = setCs('dsName'), setDsPct = setCs('dsPct'), setDsLag = setCs('dsLag');
   const dsRate = Number(dsPct) / 100;
   const dsActive = dsOn && dsName.trim() !== '' && dsRate > 0;
   const dsLabel = dsName.trim();
@@ -216,33 +233,23 @@ export default function PaidMediaForecast() {
   const hasRevenue = !!rows && rows.some(r => r.revenue > 0);
 
   // == editable assumptions (judgment calls) ==
-  const [useFitB, setUseFitB] = useState(true);
-  const [customElasticity, setCustomElasticity] = useState(1);
-  const [weight14, setWeight14] = useState(50);
-  const [penalty, setPenalty] = useState(5);
-  const [step, setStep] = useState(20);
+  const { useFitB, customElasticity, weight14, penalty, step } = cs;
+  const setUseFitB = setCs('useFitB'), setCustomElasticity = setCs('customElasticity');
+  const setWeight14 = setCs('weight14'), setPenalty = setCs('penalty'), setStep = setCs('step');
 
   // == model settings ==
-  const [settings, setSettings] = useState(DEFAULT_MODELS);
-  const [baseChoice, setBaseChoice] = useState('A');
-  const [excluded, setExcluded] = useState(() => new Set());
-  useEffect(() => { setExcluded(new Set()); }, [rows, channel]);
+  const { settings, baseChoice } = cs;
+  const setSettings = setCs('settings'), setBaseChoice = setCs('baseChoice');
   const [tab, setTab] = useState('scatter');
 
-  const funnel = useMemo(() => funnelAverages(series), [series]);
-  const aov = isNum(funnel.aov) ? funnel.aov : 0;
-  const fit = useMemo(() => fitPower(series.filter(d => !excluded.has(d.date))), [series, excluded]);
-  const seas = useMemo(() => seasonality(series), [series]);
-  const elasticity = useFitB ? (fit.ok ? fit.b : NaN) : customElasticity;
+  const { funnel, aov, fit, seas } = basics;
 
   // Everything the forward path needs except the budget. Stress test applies to all four models: Spend curve and
   // Seasonality run on the effective spend (fewer clicks per dollar), and every model's conversions scale with the
   // conversion rate change. Funnel applies both directly. The math lives in runForecast (shared with the solver).
-  const fctx = useMemo(() => ({
-    series, fit, seas, funnel, pace, aov, horizon, hasClicks: !!cols.clicks, partialReason: partial ? notYet(qaOf(channel)).reason : '',
-    costChange: costChange / 100, cvrChange: cvrChange / 100, weight14: weight14 / 100, penalty: penalty / 100, step: step / 100,
-    useFitB, elasticity, settings, baseChoice,
-  }), [series, fit, seas, funnel, pace, aov, horizon, cols, partial, channel, qa, costChange, cvrChange, weight14, penalty, step, useFitB, elasticity, settings, baseChoice]);
+  const fctx = useMemo(() => forecastContext(basics, cs, {
+    horizon, costChange, cvrChange, hasClicks: !!cols.clicks, partialReason: partial ? notYet(qaOf(channel)).reason : '',
+  }), [basics, cs, horizon, costChange, cvrChange, cols, partial, channel, qa]);
 
   // == target mode: solve for the budget each scenario needs ==
   const targetN = typeof target === 'string' && target.trim() !== '' ? Number(target) : NaN;
@@ -359,6 +366,7 @@ export default function PaidMediaForecast() {
     setRows(p.rows); setSource(name); setQa(report); setNotes(n); setPending(null); setCols(p.columns);
     if (!p.columns.impressions) setCostLever('cpc');
     setNewChoice({});
+    setChannelState({});
     setChannel((usable[0] || report[0]).channel);
   }
 
