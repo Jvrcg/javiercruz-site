@@ -157,16 +157,20 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
 - The workbook stays budget-driven. Export uses the **Expected solved budget** as `Total planned spend`.
 - If Expected is `n/a`, disable the "current forecast" download and show `[COPY TO APPROVE]` "Set a reachable target to download this forecast."
 
-## 4. Layer 2: Sticky context bar
+## 4. Layer 2: Page flow and sticky summary bar
 
-- **When it shows:** once the upload/data card scrolls out of view (IntersectionObserver), a slim bar pins to the top of the viewport. If the site header is sticky, the bar sits directly below it. It is hidden when no data is loaded.
-- **Contents, left to right:**
-  - **Channel pills:** generated from the uploaded CSV with `channelsOf(rows)`, never hardcoded. The active channel is highlighted, and clicking a pill switches channel. Layer 3 adds an `All Channels` pill.
-  - **Horizon presets:** the same buttons as the main input (14, 30, 60, 90, 180 days, 1 year).
-  - **Main input:** in budget mode, a `Total planned spend` input; in target mode, `Target`. It is bound to the same state as the main input, so both always match.
-  - **Live readout:** in budget mode, `Expected: {conversions} {label} · {cost label} {value}`; in target mode, `Expected budget: {value}`. Use existing number formatters.
-- **Mobile** (< 640px): pills collapse into a select, and the bar scrolls horizontally. There must be no page-level horizontal overflow.
-- **Accessibility:** `role="region"` with `aria-label="Forecast controls"`, keyboard reachable, and visible focus states.
+### 4.1 Three steps
+- **Step 1 (data card):** "Prepare your data", then "Upload and submit" in the same card. After a file loads, the data check is one line: "Data check: {n} channels · {days} days each (or {min} to {max} days) · no gaps or flags (or {k} to review)" `[COPY TO APPROVE]`, with a `Details` / `Hide details` button for the full table. The table starts open only when something needs a look.
+- **Step 2 "Set up the forecast"** `[COPY TO APPROVE: heading]`: starts with the channel pills (`All Channels` first, then each channel; a channel under 14 days shows "(new, N days)"), the pace line, the under-14-days choice box and the "Why each channel gets its own forecast" callout. Then the existing inputs. The planning mode toggle is hidden in All Channels (budget mode only).
+- **Step 3 "Your forecast"** `[COPY TO APPROVE: heading]`: starts with the All Channels table, or the warnings and forecast summary for one channel. Charts, projected numbers, recommendations, the organic traffic accordion, export and Advanced follow, in that order.
+
+### 4.2 Sticky summary bar (read-only)
+- Appears once the Step 1 card scrolls out of view, pinned under the site header. Hidden when no data is loaded.
+- **No inputs.** One line, then an `Edit` button that scrolls to Step 2 and focuses the first channel pill:
+  - One channel, budget mode: "{channel} · {horizon} · {spend} planned spend → Expected: {conversions} {label} · {cost label} {value}"
+  - Target mode: "{channel} · {horizon} · Target {n} {metric} → Expected budget: {value}"
+  - All Channels: "All Channels · {horizon} · {total} planned spend → Expected: {conversions} {label}" (a sum only, no blended cost)
+- `role="region"` with `aria-label="Forecast at a glance"`. On narrow screens the line truncates with an ellipsis and `Edit` stays visible. No page-level horizontal overflow.
 
 ## 5. Layer 3: All Channels (budget mix) table
 

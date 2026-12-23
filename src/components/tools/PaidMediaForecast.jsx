@@ -503,6 +503,8 @@ export default function PaidMediaForecast() {
   // Its controls write to the same state as the main inputs, so both always match.
   const dataCardRef = useRef(null);
   const barRef = useRef(null);
+  const step2Ref = useRef(null); // the Edit link in the bar jumps here
+  const [qaOpen, setQaOpen] = useState(null); // null = open only when the data check flags something
   const [headerH, setHeaderH] = useState(0);
   const [pastData, setPastData] = useState(false);
   useEffect(() => {
@@ -544,8 +546,6 @@ export default function PaidMediaForecast() {
     window.addEventListener('resize', pad);
     return () => { document.removeEventListener('focusin', onFocus); window.removeEventListener('resize', pad); root.style.scrollPaddingTop = prev; };
   }, [showBar, headerH]);
-  // Pills come from the uploaded file (channelsOf), limited to the channels the main selector offers.
-  const barChannels = channels.filter(ch => listed.some(r => r.channel === ch));
   const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1';
 
   const setModel = (key, patch) => setSettings(s => ({ ...s, [key]: { ...s[key], ...patch } }));
@@ -560,55 +560,20 @@ export default function PaidMediaForecast() {
     <div className="text-gray-900">
       {/* == sticky context bar == */}
       {showBar && (
-        <div ref={barRef} role="region" aria-label="Forecast controls" className="fixed inset-x-0 z-40 border-b border-gray-200 bg-white/95 shadow-sm backdrop-blur-sm" style={{ top: headerH }}>
-          <div className="overflow-x-auto">
-          {/* w-max + mx-auto: centered when it fits, scrolls from the left edge when it does not. */}
-          <div className="mx-auto flex w-max items-center gap-2.5 whitespace-nowrap px-3 py-2 text-xs">
-            {(barChannels.length > 1 || canMix) && (
-              <>
-                <div className="hidden shrink-0 gap-1 sm:flex">
-                  {[...(canMix ? [[MIX, 'All Channels']] : []), ...barChannels.map(ch => [ch, ch])].map(([v, l]) => {
-                    const on = v === MIX ? mix : !mix && v === channel;
-                    return <button key={v} type="button" onClick={() => selectChannel(v)} aria-pressed={on} className={`rounded-full border px-2 py-0.5 ${focusRing} ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>;
-                  })}
-                </div>
-                <select value={mix ? MIX : channel} onChange={e => selectChannel(e.target.value)} aria-label="Channel" className={`shrink-0 rounded-md border border-gray-300 bg-white px-2 py-1 sm:hidden ${focusRing}`}>
-                  {canMix && <option value={MIX}>All Channels</option>}
-                  {barChannels.map(ch => <option key={ch} value={ch}>{ch}</option>)}
-                </select>
-              </>
-            )}
-            <div className="flex shrink-0 gap-0.5">
-              {HORIZONS.map(h => (
-                <button key={h} type="button" onClick={() => setHorizon(h)} aria-pressed={h === horizon} className={`rounded-md border px-1 py-0.5 ${focusRing} ${h === horizon ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{h === 365 ? '1 year' : `${h} days`}</button>
-              ))}
-            </div>
-            {mix ? (
-              <label className="flex shrink-0 items-center gap-1">
-                <span className="text-gray-700">Total planned spend</span>
-                <span className="text-gray-500">$</span>
-                <MoneyInput value={mixTot?.spend} onChange={setMixTotal} readOnly={!mixLocked} className={`w-24 rounded-md border border-gray-300 px-1.5 py-0.5 ${mixLocked ? '' : 'bg-gray-50 text-gray-600'} ${focusRing}`} />
-              </label>
-            ) : !inTarget ? (
-              <label className="flex shrink-0 items-center gap-1">
-                <span className="text-gray-700">Total planned spend</span>
-                <span className="text-gray-500">$</span>
-                <MoneyInput value={budgetInput} onChange={v => setBudget(Math.max(0, v))} className={`w-24 rounded-md border border-gray-300 px-1.5 py-0.5 ${focusRing}`} />
-              </label>
-            ) : (
-              <label className="flex shrink-0 items-center gap-1.5">
-                <span className="text-gray-700">Target</span>
-                <input type="number" min={0} value={target} onChange={e => setTarget(e.target.value)} className={`w-20 rounded-md border border-gray-300 px-1.5 py-0.5 ${focusRing}`} />
-              </label>
-            )}
-            <span className="shrink-0 font-medium text-gray-900" data-testid="bar-readout">
+        // Read-only summary: inputs live in Step 2 only. Edit jumps back there.
+        <div ref={barRef} role="region" aria-label="Forecast at a glance" className="fixed inset-x-0 z-40 border-b border-gray-200 bg-white/95 shadow-sm backdrop-blur-sm" style={{ top: headerH }}>
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-6 py-2 text-sm">
+            <p className="min-w-0 truncate text-gray-700" data-testid="bar-readout">
+              <span className="font-medium text-gray-900">{mix ? 'All Channels' : channel}</span>
+              {' · '}{horizon === 365 ? '1 year' : `${horizon} days`}
+              {' · '}
               {mix
-                ? `Expected: ${fInt(mixTot?.base)} ${convLower}` // a sum only: no blended cost in All Channels
+                ? <>{fMoney(mixTot?.spend)} planned spend → Expected: <span className="font-medium text-gray-900">{fInt(mixTot?.base)} {convLower}</span></>
                 : !inTarget
-                ? `Expected: ${fInt(ens.ok ? ens.conv : NaN)} ${convLower} · ${costLabel} ${fMoney2(ens.ok ? ens.cpa : NaN)}`
-                : `Expected budget: ${fMoney(solved?.base.ok ? solved.base.budget : NaN)}`}
-            </span>
-          </div>
+                ? <>{fMoney(budgetInput)} planned spend → Expected: <span className="font-medium text-gray-900">{fInt(ens.ok ? ens.conv : NaN)} {convLower}</span> · {costLabel} {fMoney2(ens.ok ? ens.cpa : NaN)}</>
+                : <>Target {fInt(Number(target))} {metricDs ? dsLabel : convLower} → Expected budget: <span className="font-medium text-gray-900">{fMoney(solved?.base.ok ? solved.base.budget : NaN)}</span></>}
+            </p>
+            <button type="button" onClick={() => { const el = step2Ref.current; if (!el) return; el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); el.querySelector('[aria-label="Channel"] button, button, input, select')?.focus({ preventScroll: true }); }} className={`shrink-0 rounded-md border border-gray-300 bg-white px-3 py-1 text-gray-700 hover:bg-gray-50 ${focusRing}`}>Edit</button>
           </div>
         </div>
       )}
@@ -620,8 +585,7 @@ export default function PaidMediaForecast() {
         <p className="text-xs text-gray-500">Required: {REQUIRED_COLS.join(', ')} (at least {MIN_DAYS} days of data).<br />Optional: {OPTIONAL_COLS.join(', ')} (one row per day per channel).</p>
         <p className="mt-1.5"><button type="button" onClick={downloadTemplate} className="text-sm text-blue-600 underline">Download template</button></p>
         <hr className="my-4 border-gray-200" />
-        <Eyebrow icon={Upload}>Step 2</Eyebrow>
-        <h3 className="mb-2 text-lg font-semibold">Upload and submit</h3>
+        <h3 className="mb-2 flex items-center gap-2 text-lg font-semibold"><Upload size={16} className="text-blue-600" aria-hidden="true" />Upload and submit</h3>
         <div
           onDragEnter={e => { e.preventDefault(); setDragOver(true); }}
           onDragOver={e => { e.preventDefault(); setDragOver(true); }}
@@ -644,65 +608,42 @@ export default function PaidMediaForecast() {
           <>
             <p className="mt-3 text-xs text-gray-500">Loaded: {source}. Your file stays in your browser.</p>
             {notes.map(n => <p key={n} className="mt-1 text-xs text-amber-800">{n}</p>)}
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[560px] text-xs">
-                <thead><tr className="border-b border-gray-200 text-left text-gray-500"><th className="py-1 pr-2">Data check</th><th className="py-1 pr-2">Days</th><th className="py-1 pr-2">Date range</th><th className="py-1 pr-2">Missing days</th><th className="py-1 pr-2">0-spend days</th><th className="py-1 pr-2">0-conversion days</th><th className="py-1">Clicks above impressions</th></tr></thead>
-                <tbody>
-                  {qa.map(r => (
-                    <tr key={r.channel} className="border-b border-gray-100">
-                      <td className="py-1 pr-2 font-medium">{r.channel}{!r.enough && <span className="ml-1 text-amber-800">(under {MIN_DAYS} days)</span>}</td>
-                      <td className="py-1 pr-2">{r.days}</td><td className="py-1 pr-2">{r.first} to {r.last}</td>
-                      <td className={`py-1 pr-2 ${r.missingDays ? 'text-amber-800' : ''}`}>{r.missingDays}</td>
-                      <td className={`py-1 pr-2 ${r.zeroSpend ? 'text-amber-800' : ''}`}>{r.zeroSpend}</td>
-                      <td className={`py-1 pr-2 ${r.zeroConv ? 'text-amber-800' : ''}`}>{r.zeroConv}</td>
-                      <td className={`py-1 ${cols.clicks && cols.impressions && r.clicksOverImpr ? 'text-red-700' : ''}`}>{cols.clicks && cols.impressions ? r.clicksOverImpr : 'n/a'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="mt-1 text-xs text-gray-500">Missing days are left as gaps, not filled in. Days with 0 spend or 0 conversions are left out of Model A's curve fit.</p>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-medium">Channel</span>
-              <select value={mix ? MIX : channel} onChange={e => selectChannel(e.target.value)} className="rounded-md border border-gray-300 bg-white px-2 py-1">
-                {canMix && <option value={MIX}>All Channels</option>}
-                {listed.map(r => <option key={r.channel} value={r.channel}>{r.enough ? r.channel : `${r.channel} (new, ${r.days} days)`}</option>)}
-              </select>
-              {!waiting && !mix && <span className="text-gray-500">{series.length} days, pace {fMoney(pace)}/day (your 30-day avg. spend)</span>}
-            </div>
-            {qa.some(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude') && (
-              <p className="mt-2 text-sm text-gray-500">
-                Left out: {qa.filter(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude').map(r => r.channel).join(', ')}.{' '}
-                <button type="button" onClick={() => setNewChoice(c => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== 'exclude')))} className="text-blue-600 underline">Add back</button>
-              </p>
-            )}
-            {newSelected && !mix && (() => {
-              const r = qaOf(channel);
-              const others = listed.filter(o => o.channel !== channel);
-              const opts = [
-                ['partial', 'Partial forecast', 'Run Models A and B only (recommended). C and D sit out until there are enough days.'],
-                ...(others.length ? [['exclude', 'Leave it out', 'Forecast the other channels and skip this one.']] : []),
-                ['wait', 'Wait', `Come back on ${r.readyDate}, when this channel reaches ${MIN_DAYS} days.`],
-              ];
+            {(() => {
+              // One-line data check; the full table sits behind Details and opens by itself when something needs a look.
+              const days = qa.map(r => r.days), lo = Math.min(...days), hi = Math.max(...days);
+              const flagged = qa.filter(r => !r.enough || r.missingDays || r.zeroSpend || r.zeroConv || (cols.clicks && cols.impressions && r.clicksOverImpr)).length;
+              const open = qaOpen ?? flagged > 0;
               return (
-                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                  <p className="flex items-start gap-2 font-medium"><Clock size={16} className="mt-0.5 shrink-0" />{channel} has {r.days} days of data, starting {r.first}. Two of the four models need {MIN_DAYS} days, so a full forecast unlocks on {r.readyDate}.</p>
-                  <p className="mt-2">How do you want to move forward?</p>
-                  <div className="mt-2 space-y-2">
-                    {opts.map(([k, label, desc]) => (
-                      <label key={k} className="flex cursor-pointer items-start gap-2">
-                        <input type="radio" name={`new-${channel}`} checked={choiceOf(channel) === k} onChange={() => {
-                          setNewChoice(c => ({ ...c, [channel]: k }));
-                          if (k === 'exclude') setChannel(others.find(o => o.enough)?.channel || others[0].channel);
-                        }} className="mt-1 accent-blue-600" />
-                        <span><span className="font-medium">{label}.</span> {desc}</span>
-                      </label>
+                <>
+                  <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm">
+                    <span className={flagged ? 'text-amber-800' : 'text-gray-700'}>
+                      <span className="font-medium">Data check:</span> {qa.length} {qa.length === 1 ? 'channel' : 'channels'} · {lo === hi ? `${fInt(lo)} days${qa.length > 1 ? ' each' : ''}` : `${fInt(lo)} to ${fInt(hi)} days`} · {flagged ? `${flagged} to review` : 'no gaps or flags'}
+                    </span>
+                    <button type="button" onClick={() => setQaOpen(!open)} aria-expanded={open} className="text-blue-600 underline">{open ? 'Hide details' : 'Details'}</button>
+                  </p>
+                  {open && (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[560px] text-xs">
+                  <thead><tr className="border-b border-gray-200 text-left text-gray-500"><th className="py-1 pr-2">Data check</th><th className="py-1 pr-2">Days</th><th className="py-1 pr-2">Date range</th><th className="py-1 pr-2">Missing days</th><th className="py-1 pr-2">0-spend days</th><th className="py-1 pr-2">0-conversion days</th><th className="py-1">Clicks above impressions</th></tr></thead>
+                  <tbody>
+                    {qa.map(r => (
+                      <tr key={r.channel} className="border-b border-gray-100">
+                        <td className="py-1 pr-2 font-medium">{r.channel}{!r.enough && <span className="ml-1 text-amber-800">(under {MIN_DAYS} days)</span>}</td>
+                        <td className="py-1 pr-2">{r.days}</td><td className="py-1 pr-2">{r.first} to {r.last}</td>
+                        <td className={`py-1 pr-2 ${r.missingDays ? 'text-amber-800' : ''}`}>{r.missingDays}</td>
+                        <td className={`py-1 pr-2 ${r.zeroSpend ? 'text-amber-800' : ''}`}>{r.zeroSpend}</td>
+                        <td className={`py-1 pr-2 ${r.zeroConv ? 'text-amber-800' : ''}`}>{r.zeroConv}</td>
+                        <td className={`py-1 ${cols.clicks && cols.impressions && r.clicksOverImpr ? 'text-red-700' : ''}`}>{cols.clicks && cols.impressions ? r.clicksOverImpr : 'n/a'}</td>
+                      </tr>
                     ))}
-                  </div>
-                </div>
+                  </tbody>
+                </table>
+                <p className="mt-1 text-xs text-gray-500">Missing days are left as gaps, not filled in. Days with 0 spend or 0 conversions are left out of Model A's curve fit.</p>
+              </div>
+                  )}
+                </>
               );
             })()}
-            <BlendNote />
           </>
         )}
       </Card>
@@ -710,8 +651,55 @@ export default function PaidMediaForecast() {
 
       {rows && (mix || !waiting) && (<>
       {/* == scenario == */}
+      <div ref={step2Ref} className="scroll-mt-24">
       <Card>
-        <Eyebrow icon={SlidersHorizontal}>Scenario inputs</Eyebrow>
+        <Eyebrow icon={SlidersHorizontal}>Step 2</Eyebrow>
+        <h3 className="mb-4 text-lg font-semibold">Set up the forecast</h3>
+        <div className="mb-5">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium">Channel</span>
+            <div role="group" aria-label="Channel" className="flex flex-wrap gap-2">
+              {[...(canMix ? [[MIX, 'All Channels']] : []), ...listed.map(r => [r.channel, r.enough ? r.channel : `${r.channel} (new, ${r.days} days)`])].map(([v, l]) => {
+                const on = v === MIX ? mix : !mix && v === channel;
+                return <button key={v} type="button" onClick={() => selectChannel(v)} aria-pressed={on} className={`rounded-full border px-3 py-1 ${focusRing} ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>;
+              })}
+            </div>
+          </div>
+          {!waiting && !mix && <p className="mt-2 text-sm text-gray-500">{series.length} days, pace {fMoney(pace)}/day (your 30-day avg. spend)</p>}
+        {qa.some(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude') && (
+          <p className="mt-2 text-sm text-gray-500">
+            Left out: {qa.filter(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude').map(r => r.channel).join(', ')}.{' '}
+            <button type="button" onClick={() => setNewChoice(c => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== 'exclude')))} className="text-blue-600 underline">Add back</button>
+          </p>
+        )}
+        {newSelected && !mix && (() => {
+          const r = qaOf(channel);
+          const others = listed.filter(o => o.channel !== channel);
+          const opts = [
+            ['partial', 'Partial forecast', 'Run Models A and B only (recommended). C and D sit out until there are enough days.'],
+            ...(others.length ? [['exclude', 'Leave it out', 'Forecast the other channels and skip this one.']] : []),
+            ['wait', 'Wait', `Come back on ${r.readyDate}, when this channel reaches ${MIN_DAYS} days.`],
+          ];
+          return (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <p className="flex items-start gap-2 font-medium"><Clock size={16} className="mt-0.5 shrink-0" />{channel} has {r.days} days of data, starting {r.first}. Two of the four models need {MIN_DAYS} days, so a full forecast unlocks on {r.readyDate}.</p>
+              <p className="mt-2">How do you want to move forward?</p>
+              <div className="mt-2 space-y-2">
+                {opts.map(([k, label, desc]) => (
+                  <label key={k} className="flex cursor-pointer items-start gap-2">
+                    <input type="radio" name={`new-${channel}`} checked={choiceOf(channel) === k} onChange={() => {
+                      setNewChoice(c => ({ ...c, [channel]: k }));
+                      if (k === 'exclude') setChannel(others.find(o => o.enough)?.channel || others[0].channel);
+                    }} className="mt-1 accent-blue-600" />
+                    <span><span className="font-medium">{label}.</span> {desc}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+        <BlendNote />
+        </div>
         <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
           <label htmlFor="conv-label" className="font-medium">Your conversions are</label>
           <select id="conv-label" value={labelChoice} onChange={e => setLabelChoice(e.target.value)} className="rounded-md border border-gray-300 bg-white px-2 py-1">
@@ -720,13 +708,18 @@ export default function PaidMediaForecast() {
           </select>
           {labelChoice === 'custom' && <input type="text" value={customLabel} onChange={e => setCustomLabel(e.target.value)} placeholder="Demo request" aria-label="Custom conversion label" className="w-44 rounded-md border border-gray-300 px-2 py-1" />}
         </div>
-        <div className="grid gap-6 md:grid-cols-2">
+        {/* In All Channels the left column has nothing to show (spend is set in the table), so the grid becomes one column. */}
+        <div className={`grid gap-6 ${mix ? '' : 'md:grid-cols-2'}`}>
+          {!mix && (
           <div>
-            <div className="mb-3 inline-flex rounded-md border border-gray-300 p-0.5" role="group" aria-label="Planning mode">
-              {[['budget', 'Plan from budget'], ...(mix ? [] : [['target', 'Hit a target goal']])].map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setPlanMode(k)} aria-pressed={mix ? k === 'budget' : planMode === k} className={`rounded px-3 py-1 text-sm ${(mix ? k === 'budget' : planMode === k) ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>
-              ))}
-            </div>
+            {/* All Channels is budget mode only, so the toggle is hidden there. */}
+            {!mix && (
+              <div className="mb-3 inline-flex rounded-md border border-gray-300 p-0.5" role="group" aria-label="Planning mode">
+                {[['budget', 'Plan from budget'], ['target', 'Hit a target goal']].map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => setPlanMode(k)} aria-pressed={planMode === k} className={`rounded px-3 py-1 text-sm ${planMode === k ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>{l}</button>
+                ))}
+              </div>
+            )}
             {/* In All Channels, each channel's spend is set in the table below. */}
             {mix ? null : !inTarget ? (
               <>
@@ -755,6 +748,7 @@ export default function PaidMediaForecast() {
               </div>
             )}
           </div>
+          )}
           <div>
             <p className="text-sm text-gray-700">Forecast horizon</p>
             <div className="mt-1 flex flex-wrap gap-2">
@@ -825,15 +819,14 @@ export default function PaidMediaForecast() {
         <p className="mt-4 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs leading-relaxed text-gray-600"><b className="text-gray-800">Tip for leadership decks:</b> Run three scenarios and click Copy table after each to compare side-by-side: (1) Minimum spend for your conservative case, (2) Flat spend matched to your prior period as a baseline, and (3) +X% growth spend to show expected lift alongside diminishing returns.</p>
       </Card>
 
-      {/* == organic seasonality guidance (closed by default) == */}
-      <Accordion title="When should you factor in organic traffic fluctuations?">
-        <p style={{ margin: '0 0 10px' }}>This tool projects forward from your paid media baseline, meaning you will need to manually adjust projections according to last year’s organic fluctuations. You should compare them when:</p>
-        <ul style={{ margin: 0, paddingLeft: 20, listStyleType: 'disc' }}>
-          <li style={{ marginBottom: 6 }}><b>You have less than a year of paid data:</b> If you recently launched or paused campaigns, your non-branded organic traffic is often the cleanest indicator of natural demand.</li>
-          <li style={{ marginBottom: 6 }}><b>You're planning around major seasonal peaks:</b> Use last year's month-over-month organic traffic changes (like Q4 holidays or back-to-school spikes) to sanity-check whether your projected volume is too conservative or aggressive. And yes, even B2B experiences seasonality!</li>
-          <li><b>Your paid conversions track closely with search intent:</b> This works best for high-intent Search campaigns and is less reliable for top-of-funnel Paid Social (content downloads, etc.) where creative fatigue and auction bids drive performance.</li>
-        </ul>
-      </Accordion>
+      </div>
+
+      {/* == Step 3: the forecast starts here == */}
+      <div className="mt-10 border-t border-gray-200 pt-6">
+        <Eyebrow icon={Target}>Step 3</Eyebrow>
+        <h3 className="text-lg font-semibold">Your forecast</h3>
+      </div>
+
 
       {/* == All Channels: budget mix table (Layer 3) == */}
       {mix && mixRows && (() => {
@@ -1234,6 +1227,16 @@ export default function PaidMediaForecast() {
       })()}
 
       </>)}
+
+      {/* == organic seasonality guidance (closed by default) == */}
+      <Accordion title="When should you factor in organic traffic fluctuations?">
+        <p style={{ margin: '0 0 10px' }}>This tool projects forward from your paid media baseline, meaning you will need to manually adjust projections according to last year’s organic fluctuations. You should compare them when:</p>
+        <ul style={{ margin: 0, paddingLeft: 20, listStyleType: 'disc' }}>
+          <li style={{ marginBottom: 6 }}><b>You have less than a year of paid data:</b> If you recently launched or paused campaigns, your non-branded organic traffic is often the cleanest indicator of natural demand.</li>
+          <li style={{ marginBottom: 6 }}><b>You're planning around major seasonal peaks:</b> Use last year's month-over-month organic traffic changes (like Q4 holidays or back-to-school spikes) to sanity-check whether your projected volume is too conservative or aggressive. And yes, even B2B experiences seasonality!</li>
+          <li><b>Your paid conversions track closely with search intent:</b> This works best for high-intent Search campaigns and is less reliable for top-of-funnel Paid Social (content downloads, etc.) where creative fatigue and auction bids drive performance.</li>
+        </ul>
+      </Accordion>
 
       {/* == live .xlsx export (closed by default) == */}
       <Accordion title="Export live model & template (.xlsx)" teaser="Excel & Google Sheets compatible" marginTop={24}>
