@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ResponsiveContainer, ComposedChart, Area, Line, Scatter, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ReferenceLine, ReferenceDot,
@@ -419,6 +419,56 @@ export default function PaidMediaForecast() {
     return { ...XLSX_DEFAULTS, kind: 'sample', title: `Paid Media Forecast: ${SAMPLE_NAME} (${ch}, sample data)`, series: dailySeries(p.rows, ch) };
   }, 'paid-media-forecast-sample-syncflow.xlsx');
 
+  // == sticky context bar (Layer 2) ==
+  // Shows once the data card has scrolled out of view, pinned under the site header when the header is sticky.
+  // Its controls write to the same state as the main inputs, so both always match.
+  const dataCardRef = useRef(null);
+  const barRef = useRef(null);
+  const [headerH, setHeaderH] = useState(0);
+  const [pastData, setPastData] = useState(false);
+  useEffect(() => {
+    const h = document.querySelector('header');
+    if (!h) return undefined;
+    const measure = () => {
+      const pos = getComputedStyle(h).position;
+      setHeaderH(pos === 'sticky' || pos === 'fixed' ? Math.round(h.getBoundingClientRect().height) : 0);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(h);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    const el = dataCardRef.current;
+    if (!el || !rows) { setPastData(false); return undefined; }
+    // Out of view above the header line = scrolled past (not merely below the fold).
+    const io = new IntersectionObserver(([e]) => setPastData(!e.isIntersecting && e.boundingClientRect.bottom <= headerH + 1), { rootMargin: `-${headerH}px 0px 0px 0px` });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [rows, headerH]);
+  const showBar = !!rows && pastData;
+  // Keep a focused control in the page body from sitting under the bar.
+  useEffect(() => {
+    if (!showBar) return undefined;
+    const root = document.documentElement, prev = root.style.scrollPaddingTop;
+    const pad = () => { const b = barRef.current; if (b) root.style.scrollPaddingTop = `${Math.ceil(b.getBoundingClientRect().bottom) + 8}px`; };
+    pad();
+    const onFocus = e => {
+      const b = barRef.current, t = e.target;
+      if (!b || !(t instanceof Element) || b.contains(t)) return;
+      requestAnimationFrame(() => {
+        const limit = b.getBoundingClientRect().bottom + 8, top = t.getBoundingClientRect().top;
+        if (top < limit) window.scrollBy(0, top - limit);
+      });
+    };
+    document.addEventListener('focusin', onFocus);
+    window.addEventListener('resize', pad);
+    return () => { document.removeEventListener('focusin', onFocus); window.removeEventListener('resize', pad); root.style.scrollPaddingTop = prev; };
+  }, [showBar, headerH]);
+  // Pills come from the uploaded file (channelsOf), limited to the channels the main selector offers.
+  const barChannels = channels.filter(ch => listed.some(r => r.channel === ch));
+  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1';
+
   const setModel = (key, patch) => setSettings(s => ({ ...s, [key]: { ...s[key], ...patch } }));
   const sliderMax = isNum(pace) && pace > 0 ? Math.round(pace * horizon * 3) : Math.max(1000, budget * 2);
   const warnings = [];
@@ -429,7 +479,52 @@ export default function PaidMediaForecast() {
 
   return (
     <div className="text-gray-900">
+      {/* == sticky context bar == */}
+      {showBar && (
+        <div ref={barRef} role="region" aria-label="Forecast controls" className="fixed inset-x-0 z-40 border-b border-gray-200 bg-white/95 shadow-sm backdrop-blur-sm" style={{ top: headerH }}>
+          <div className="overflow-x-auto">
+          {/* w-max + mx-auto: centered when it fits, scrolls from the left edge when it does not. */}
+          <div className="mx-auto flex w-max items-center gap-2.5 whitespace-nowrap px-3 py-2 text-xs">
+            {barChannels.length > 1 && (
+              <>
+                <div className="hidden shrink-0 gap-1 sm:flex">
+                  {barChannels.map(ch => (
+                    <button key={ch} type="button" onClick={() => setChannel(ch)} aria-pressed={ch === channel} className={`rounded-full border px-2 py-0.5 ${focusRing} ${ch === channel ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{ch}</button>
+                  ))}
+                </div>
+                <select value={channel} onChange={e => setChannel(e.target.value)} aria-label="Channel" className={`shrink-0 rounded-md border border-gray-300 bg-white px-2 py-1 sm:hidden ${focusRing}`}>
+                  {barChannels.map(ch => <option key={ch} value={ch}>{ch}</option>)}
+                </select>
+              </>
+            )}
+            <div className="flex shrink-0 gap-0.5">
+              {HORIZONS.map(h => (
+                <button key={h} type="button" onClick={() => setHorizon(h)} aria-pressed={h === horizon} className={`rounded-md border px-1 py-0.5 ${focusRing} ${h === horizon ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{h === 365 ? '1 year' : `${h} days`}</button>
+              ))}
+            </div>
+            {!inTarget ? (
+              <label className="flex shrink-0 items-center gap-1">
+                <span className="text-gray-700">Total planned spend</span>
+                <span className="text-gray-500">$</span>
+                <input type="number" min={0} value={budgetInput} onChange={e => setBudget(Math.max(0, Number(e.target.value) || 0))} className={`w-24 rounded-md border border-gray-300 px-1.5 py-0.5 ${focusRing}`} />
+              </label>
+            ) : (
+              <label className="flex shrink-0 items-center gap-1.5">
+                <span className="text-gray-700">Target</span>
+                <input type="number" min={0} value={target} onChange={e => setTarget(e.target.value)} className={`w-20 rounded-md border border-gray-300 px-1.5 py-0.5 ${focusRing}`} />
+              </label>
+            )}
+            <span className="shrink-0 font-medium text-gray-900" data-testid="bar-readout">
+              {!inTarget
+                ? `Expected: ${fInt(ens.ok ? ens.conv : NaN)} ${convLower} · ${costLabel} ${fMoney2(ens.ok ? ens.cpa : NaN)}`
+                : `Expected budget: ${fMoney(solved?.base.ok ? solved.base.budget : NaN)}`}
+            </span>
+          </div>
+          </div>
+        </div>
+      )}
       {/* == data == */}
+      <div ref={dataCardRef}>
       <Card className="mt-0">
         <Eyebrow icon={Layers}>Step 1</Eyebrow>
         <h3 className="mb-2 text-lg font-semibold">Prepare your data</h3>
@@ -521,6 +616,7 @@ export default function PaidMediaForecast() {
           </>
         )}
       </Card>
+      </div>
 
       {rows && !waiting && (<>
       {/* == scenario == */}
