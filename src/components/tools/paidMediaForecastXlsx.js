@@ -1,5 +1,5 @@
 // Live-formula .xlsx export for the Paid Media Forecasting Tool.
-// Builds a 4-tab workbook (Forecast, Daily, Assumptions, Historical_Data) whose numbers are all
+// Builds a 5-tab workbook (Forecast, Models, Assumptions, Historical_Data, The_Math) whose numbers are all
 // spreadsheet formulas that mirror paidMediaForecastMath.js. Nothing is hardcoded except the inputs
 // and the raw daily data. Formulas stick to functions that Excel 2010+, Google Sheets and LibreOffice
 // all support (no XLOOKUP, LET, FILTER, MINIFS or array entry).
@@ -12,6 +12,7 @@ const AGG_DAYS = 5000;      // rows the Assumptions formulas read, so helper for
 const DATA_ROW = 3;         // row 1 = banner, row 2 = headers, data starts here
 const MAX_DAYS = 365;       // longest horizon the tool offers
 const MAX_WEEKS = Math.ceil(MAX_DAYS / 7);
+const MAX_MONTHS = 13;      // calendar months a 365-day horizon can touch (partial first and last months included)
 const BAR_MAX = 20;         // longest Trajectory bar, in characters
 const H = 'Historical_Data';
 
@@ -64,7 +65,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   wb.creator = 'jjcruzgalera.com Paid Media Forecasting Tool';
   wb.calcProperties.fullCalcOnLoad = true; // Excel recalculates every formula when the file opens
   const fc = wb.addWorksheet('Forecast', { properties: { tabColor: { argb: 'FF2563EB' } } });
-  const dy = wb.addWorksheet('Daily', { views: [{ state: 'frozen', ySplit: 4 }] });
+  const mo = wb.addWorksheet('Models');
   const as = wb.addWorksheet('Assumptions');
   const hd = wb.addWorksheet(H, { views: [{ state: 'frozen', ySplit: 2 }] });
 
@@ -208,7 +209,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   mw.line('stressConv', 'Stress test: conversion factor', `=MAX(0,1+${ref('cvrChg')})`, FMT.num4, 'calc', '1 = no change.');
   mw.line('totA', 'Model A forecast (total)', E(`${ref('a')}*POWER(${ref('target')}*${ref('stressSpend')},${ref('b')})*${ref('hz')}*${ref('stressConv')}`), FMT.dec, 'calc', 'a x (planned daily spend x spend factor) ^ b x horizon days x conversion factor');
   mw.line('totB', 'Model B forecast (total)', E(`${ref('budget')}/${ref('adjCpc')}*MAX(0,${ref('adjCvr')})`), FMT.dec, 'calc', '(budget / adjusted CPC) x adjusted CVR');
-  mw.line('totC', 'Model C forecast (total)', `=IF(${availOf('C')}=1,SUM(Daily!$G$5:$G$${4 + MAX_DAYS}),"")`, FMT.dec, 'calc', 'Sum of the day-by-day values on the Daily tab.');
+  mw.line('totC', 'Model C forecast (total)', null, FMT.dec, 'calc', 'Sum of the day-by-day values in the Daily schedule (helper) below.'); // formula set once the daily rows are placed
   mw.line('totD', 'Model D forecast (total)', E(`IF(${ref('cpaD')}>0,${ref('budget')}/${ref('cpaD')}*${ref('stressSpend')}*${ref('stressConv')},"")`), FMT.dec, 'calc', 'budget / cost per conversion used x both stress factors');
   mw.line('target', 'Planned daily spend', E(`IF(${ref('hz')}>0,${ref('budget')}/${ref('hz')},0)`), FMT.money2, 'calc', 'Total planned spend divided by horizon days.');
   mw.line('dsOn', 'Downstream stage active', `=IF(AND(${ref('dsName')}<>"",N(${ref('dsRate')})>0),1,0)`, FMT.int, 'calc');
@@ -326,34 +327,38 @@ export function buildForecastWorkbook(ExcelJS, p) {
   }
   [12, 11, 12, 10, 12, 12, 18, 13, 14, 12, 13, 13, 15, 18].forEach((w, k) => { hd.getColumn(k + 1).width = w; });
 
-  // ---------------- Daily ----------------
-  set(dy, 'A1', 'Daily forecast', { bold: true, size: 14, color: C.title });
-  set(dy, 'A2', 'Day by day schedule the Forecast tab adds up by week. Rows past the horizon stay blank.', { italic: true, color: C.muted });
+  // ---------------- Daily schedule (helper), at the bottom of The_Math ----------------
+  // The day-by-day rows the Forecast tab adds up by week and by month. Nothing a reader needs to look at.
+  const DS = mw.row + 1; // one blank row after the last The_Math section
+  set(ms, `A${DS}`, 'Daily schedule (helper)', { bold: true, size: 12, color: C.title });
+  set(ms, `A${DS + 1}`, 'Day by day schedule the Forecast tab adds up by week. Rows past the horizon stay blank.', { italic: true, color: C.muted });
   const DH = ['Day', 'Date', 'Week', 'Planned spend', 'Model A', 'Model B', 'Model C', 'Model D', 'Conservative', 'Expected', 'Stretch', 'Downstream conservative', 'Downstream expected', 'Downstream stretch'];
-  DH.forEach((h, k) => set(dy, dy.getCell(4, k + 1).address, h, { kind: 'head' }));
-  const D0 = 5, D1 = D0 + MAX_DAYS - 1;
-  const dr = col => `Daily!$${col}$${D0}:$${col}$${D1}`;
+  DH.forEach((h, k) => set(ms, ms.getCell(DS + 3, k + 1).address, h, { kind: 'head' }));
+  const D0 = DS + 4, D1 = D0 + MAX_DAYS - 1;
+  const dr = col => `${MQ}!$${col}$${D0}:$${col}$${D1}`;
+  // Model C's total is the sum of its daily values, now that the daily rows have a home.
+  ms.getCell(`B${A.totC.row}`).value = { formula: `IF(${availOf('C')}=1,SUM(${dr('G')}),"")` };
   for (let i = 1; i <= MAX_DAYS; i++) {
     const r = D0 + i - 1;
-    set(dy, `A${r}`, i);
-    set(dy, `B${r}`, `=IFERROR(IF(A${r}<=${ref('hz')},${ref('last')}+A${r},""),"")`, { fmt: FMT.date });
-    set(dy, `C${r}`, `=IF(B${r}="","",INT((A${r}-1)/7)+1)`);
-    set(dy, `D${r}`, `=IF(B${r}="","",${ref('target')})`, { fmt: FMT.money2 });
-    set(dy, `E${r}`, `=IF(B${r}="","",IF(${availOf('A')}=1,${ref('totA')}/${ref('hz')},""))`, { fmt: FMT.dec });
-    set(dy, `F${r}`, `=IF(B${r}="","",IF(${availOf('B')}=1,${ref('totB')}/${ref('hz')},""))`, { fmt: FMT.dec });
-    set(dy, `G${r}`, `=IF(B${r}="","",IF(${availOf('C')}=1,MAX(0,${ref('icpt')}+${ref('slope')}*(B${r}-${ref('first')}+1))*INDEX(${idxRange},WEEKDAY(B${r},1))*${ref('scale')}*${ref('stressConv')},""))`, { fmt: FMT.dec });
-    set(dy, `H${r}`, `=IF(B${r}="","",IF(${availOf('D')}=1,${ref('totD')}/${ref('hz')},""))`, { fmt: FMT.dec });
+    set(ms, `A${r}`, i);
+    set(ms, `B${r}`, `=IFERROR(IF(A${r}<=${ref('hz')},${ref('last')}+A${r},""),"")`, { fmt: FMT.date });
+    set(ms, `C${r}`, `=IF(B${r}="","",INT((A${r}-1)/7)+1)`);
+    set(ms, `D${r}`, `=IF(B${r}="","",${ref('target')})`, { fmt: FMT.money2 });
+    set(ms, `E${r}`, `=IF(B${r}="","",IF(${availOf('A')}=1,${ref('totA')}/${ref('hz')},""))`, { fmt: FMT.dec });
+    set(ms, `F${r}`, `=IF(B${r}="","",IF(${availOf('B')}=1,${ref('totB')}/${ref('hz')},""))`, { fmt: FMT.dec });
+    set(ms, `G${r}`, `=IF(B${r}="","",IF(${availOf('C')}=1,MAX(0,${ref('icpt')}+${ref('slope')}*(B${r}-${ref('first')}+1))*INDEX(${idxRange},WEEKDAY(B${r},1))*${ref('scale')}*${ref('stressConv')},""))`, { fmt: FMT.dec });
+    set(ms, `H${r}`, `=IF(B${r}="","",IF(${availOf('D')}=1,${ref('totD')}/${ref('hz')},""))`, { fmt: FMT.dec });
     const mcell = k => `${({ A: 'E', B: 'F', C: 'G', D: 'H' })[k]}${r}`;
-    set(dy, `I${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('cons', mcell)})`, { fmt: FMT.dec });
-    set(dy, `J${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('base', mcell)})`, { fmt: FMT.dec, bold: true });
-    set(dy, `K${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('stretch', mcell)})`, { fmt: FMT.dec });
+    set(ms, `I${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('cons', mcell)})`, { fmt: FMT.dec });
+    set(ms, `J${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('base', mcell)})`, { fmt: FMT.dec, bold: true });
+    set(ms, `K${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('stretch', mcell)})`, { fmt: FMT.dec });
     // Downstream stage landing on this day: days up to the lag use actual conversions from the data (last date + day - lag);
     // later days use the scenario's forecast from (day - lag). Both x the stage rate.
     for (const [dc, src] of [['L', 'I'], ['M', 'J'], ['N', 'K']]) {
-      set(dy, `${dc}${r}`, `=IF(OR(B${r}="",${ref('dsOn')}<>1),"",IFERROR(IF(A${r}<=${ref('dsLag')},SUMIFS(${R.conv},${R.date},${ref('last')}+A${r}-${ref('dsLag')}),INDEX(${dr(src)},A${r}-${ref('dsLag')}))*${ref('dsRate')},""))`, { fmt: FMT.dec });
+      set(ms, `${dc}${r}`, `=IF(OR(B${r}="",${ref('dsOn')}<>1),"",IFERROR(IF(A${r}<=${ref('dsLag')},SUMIFS(${R.conv},${R.date},${ref('last')}+A${r}-${ref('dsLag')}),INDEX(${dr(src)},A${r}-${ref('dsLag')}))*${ref('dsRate')},""))`, { fmt: FMT.dec });
     }
   }
-  [7, 14, 7, 13, 11, 11, 11, 11, 13, 11, 11, 15, 15, 15].forEach((w, k) => { dy.getColumn(k + 1).width = w; });
+  [13, 11, 11, 15, 15, 15].forEach((w, k) => { ms.getColumn(k + 9).width = w; }); // columns I:N (A:H keep The_Math widths)
 
   // ---------------- Forecast ----------------
   set(fc, 'A1', p.title || 'Paid Media Forecast', { bold: true, size: 14, color: C.title });
@@ -413,7 +418,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
     for (const [sc, col] of [['cons', cFl], ['base', cBase], ['stretch', cCe]]) {
       set(fc, `${col}${r}`, `=IF(OR(${blank},${anyUse}=0),"",SUMIFS(${dr(dailyCol[sc])},${dr('C')},${w}))`, { fmt: FMT.int, bold: sc === 'base' });
     }
-    // Downstream landing each week (lag applied on the Daily tab).
+    // Downstream landing each week (lag applied in the daily schedule).
     for (const [col, dk] of [[cDsC, 'dsC'], [cDsE, 'dsE'], [cDsS, 'dsS']]) {
       set(fc, `${col}${r}`, `=IF(OR(${blank},${ref('dsOn')}<>1),"",SUMIFS(${dr(dailyCol[dk])},${dr('C')},${w}))`, { fmt: FMT.int });
     }
@@ -438,6 +443,91 @@ export function buildForecastWorkbook(ExcelJS, p) {
   set(fc, `${cCpa}${T}`, `=IF(${cBase}${T}="","",IF(${cBase}${T}>0,${cSp}${T}/${cBase}${T},""))`, { fmt: FMT.money2, bold: true });
   set(fc, `${cRoas}${T}`, `=IF(${cRev}${T}="","",IF(${cSp}${T}>0,${cRev}${T}/${cSp}${T},""))`, { fmt: FMT.x, bold: true });
   for (const c of cols) fc.getCell(`${c}${T}`).border = { top: thin, bottom: thin };
+
+  // Monthly schedule: the same daily rows rolled up by calendar month. Partial first and last months show their days.
+  const MTITLE = F1 + 2, MHDR = MTITLE + 1, MT = MHDR + 1, M0 = MT + 1, M1 = M0 + MAX_MONTHS - 1;
+  set(fc, `A${MTITLE}`, 'Monthly schedule', { bold: true, size: 12, color: C.title });
+  for (const c of cols) set(fc, `${c}${MHDR}`, c === cStart ? 'Month start' : HEADS[c], { kind: 'head' });
+  const mBaseRange = `$${cBase}$${M0}:$${cBase}$${M1}`;
+  const first = `(${ref('last')}+1)`, end = `(${ref('last')}+${ref('hz')})`;
+  for (let m = 1; m <= MAX_MONTHS; m++) {
+    const r = M0 + m - 1;
+    const blank = `${cStart}${r}=""`;
+    const mStart = m === 1 ? first : `DATE(YEAR(${first}),MONTH(${first})+${m - 1},1)`;
+    set(fc, `${cStart}${r}`, `=IFERROR(IF(${mStart}<=${end},${mStart},""),"")`, { fmt: FMT.date, color: C.muted });
+    set(fc, `${cDays}${r}`, `=IF(${blank},"",MIN(EOMONTH(${cStart}${r},0),${end})-${cStart}${r}+1)`, { fmt: FMT.int });
+    set(fc, `${cP}${r}`, `=IF(${blank},"",TEXT(${cStart}${r},"mmm yyyy")&IF(${cDays}${r}<DAY(EOMONTH(${cStart}${r},0))," ("&${cDays}${r}&IF(${cDays}${r}>1," days"," day")&")",""))`);
+    set(fc, `${cSp}${r}`, `=IF(${blank},"",${cDays}${r}*${ref('target')})`, { fmt: FMT.money });
+    const inMonth = col => `SUMIFS(${dr(col)},${dr('B')},">="&${cStart}${r},${dr('B')},"<="&(${cStart}${r}+${cDays}${r}-1))`;
+    for (const k of KEYS) {
+      set(fc, `${modelCol[k]}${r}`, `=IF(${blank},"",IF(${availOf(k)}=1,${inMonth(dailyCol[k])},""))`, { fmt: FMT.int, color: C.muted });
+    }
+    for (const [sc, col] of [['cons', cFl], ['base', cBase], ['stretch', cCe]]) {
+      set(fc, `${col}${r}`, `=IF(OR(${blank},${anyUse}=0),"",${inMonth(dailyCol[sc])})`, { fmt: FMT.int, bold: sc === 'base' });
+    }
+    for (const [col, dk] of [[cDsC, 'dsC'], [cDsE, 'dsE'], [cDsS, 'dsS']]) {
+      set(fc, `${col}${r}`, `=IF(OR(${blank},${ref('dsOn')}<>1),"",${inMonth(dailyCol[dk])})`, { fmt: FMT.int });
+    }
+    set(fc, `${cRev}${r}`, `=IF(OR(${cBase}${r}="",${ref('hasRev')}<>1),"",${cBase}${r}*${ref('aov')})`, { fmt: FMT.money });
+    set(fc, `${cCpa}${r}`, `=IF(${cBase}${r}="","",IF(${cBase}${r}>0,${cSp}${r}/${cBase}${r},""))`, { fmt: FMT.money2 });
+    set(fc, `${cRoas}${r}`, `=IF(${cRev}${r}="","",IF(${cSp}${r}>0,${cRev}${r}/${cSp}${r},""))`, { fmt: FMT.x });
+    set(fc, `${cBar}${r}`, `=IF(${cBase}${r}="","",IFERROR(REPT("\u2588",ROUND(${cBase}${r}/MAX(${mBaseRange})*${BAR_MAX},0)),""))`, { color: C.bar });
+  }
+  const mrng = c => `${c}${M0}:${c}${M1}`;
+  set(fc, `${cP}${MT}`, 'Total', { bold: true });
+  set(fc, `${cDays}${MT}`, `=IF(${cStart}${M0}="","",SUM(${mrng(cDays)}))`, { fmt: FMT.int, bold: true });
+  set(fc, `${cSp}${MT}`, `=IF(${cStart}${M0}="","",SUM(${mrng(cSp)}))`, { fmt: FMT.money, bold: true });
+  for (const k of KEYS) set(fc, `${modelCol[k]}${MT}`, `=IF(${availOf(k)}=1,SUM(${mrng(modelCol[k])}),"")`, { fmt: FMT.int, color: C.muted });
+  set(fc, `${cFl}${MT}`, `=IF(${anyUse}>0,SUM(${mrng(cFl)}),"")`, { fmt: FMT.int, bold: true });
+  set(fc, `${cBase}${MT}`, `=IF(${anyUse}>0,SUM(${mrng(cBase)}),"")`, { fmt: FMT.int, bold: true });
+  set(fc, `${cCe}${MT}`, `=IF(${anyUse}>0,SUM(${mrng(cCe)}),"")`, { fmt: FMT.int, bold: true });
+  for (const col of [cDsC, cDsE, cDsS]) set(fc, `${col}${MT}`, `=IF(OR(${cStart}${M0}="",${ref('dsOn')}<>1),"",SUM(${mrng(col)}))`, { fmt: FMT.int, bold: true });
+  set(fc, `${cRev}${MT}`, `=IF(OR(${cBase}${MT}="",${ref('hasRev')}<>1),"",SUM(${mrng(cRev)}))`, { fmt: FMT.money, bold: true });
+  set(fc, `${cCpa}${MT}`, `=IF(${cBase}${MT}="","",IF(${cBase}${MT}>0,${cSp}${MT}/${cBase}${MT},""))`, { fmt: FMT.money2, bold: true });
+  set(fc, `${cRoas}${MT}`, `=IF(${cRev}${MT}="","",IF(${cSp}${MT}>0,${cRev}${MT}/${cSp}${MT},""))`, { fmt: FMT.x, bold: true });
+  for (const c of cols) fc.getCell(`${c}${MT}`).border = { top: thin, bottom: thin };
+
+  // ---------------- Models ----------------
+  // One block per model: what it assumes (the summary card's "What each method assumes" bullets, word for word,
+  // with the conversion label, penalty and step live from Assumptions) and its live results.
+  set(mo, 'A1', 'Models', { bold: true, size: 14, color: C.title });
+  set(mo, 'A2', 'Live formulas. Edit the yellow cells on the Assumptions tab, or paste new rows into Historical_Data.', { italic: true, color: C.muted });
+  const lowConv = `LOWER(${ref('convLabel')})`;
+  const pctOf = k => `ROUND(${ref(k)}*100,4)&"%"`;
+  const ASSUME = {
+    A: ['Spend curve:', `="the relationship between daily spend and "&${lowConv}&" in your history still holds at the new budget, with each extra dollar buying a little less."`],
+    B: ['Funnel:', 'your last 30 days of cost per click and conversion rate stay the same, and volume grows in a straight line with budget.'],
+    C: ['Seasonality + trend:', 'your weekday pattern and recent trend continue, scaled to the budget.'],
+    D: ['Pace:', `="your recent cost per conversion holds, but gets "&${pctOf('pen')}&" worse for every "&${pctOf('step')}&" budget increase. That penalty is a judgment call, and you can change it."`],
+  };
+  let mr = 4;
+  for (const k of KEYS) {
+    set(mo, `A${mr}`, MODEL_NAMES[k], { kind: 'head' }); set(mo, `B${mr}`, '', { kind: 'head' });
+    mr += 1;
+    set(mo, `A${mr}`, ASSUME[k][0], { bold: true });
+    set(mo, `B${mr}`, ASSUME[k][1]);
+    mo.getCell(`B${mr}`).alignment = { wrapText: true, vertical: 'top' };
+    mo.getCell(`A${mr}`).alignment = { vertical: 'top' };
+    mo.getRow(mr).height = 32;
+    mr += 1;
+    const tot = totOf(k);
+    const sets = `MID(IF(${ref('consKey')}="${k}",", Conservative","")&IF(N(${shareOf('base', k)})>0,", Expected","")&IF(${ref('stretchKey')}="${k}",", Stretch",""),3,100)`;
+    const lines = [
+      ['Total conversions', `=IF(ISNUMBER(${tot}),${tot},"")`, FMT.int],
+      [`=${ref('costLabel')}`, `=IF(ISNUMBER(${tot}),IF(${tot}>0,${ref('budget')}/${tot},""),"")`, FMT.money2],
+      [VAL, `=IF(AND(ISNUMBER(${tot}),${ref('hasRev')}=1),${tot}*${ref('aov')},"")`, FMT.money],
+      ['Status', `=IF(${availOf(k)}=1,IF(Assumptions!$B$${W[k]}=1,"In use","Turned off"),"${REASON[k]}")`, null],
+      ['Scenario it sets', `=IF(${useOf(k)}<>1,"None",IF(${sets}="","None",${sets}))`, null],
+    ];
+    for (const [label, f, fmt] of lines) {
+      set(mo, `A${mr}`, label);
+      set(mo, `B${mr}`, f, { fmt, kind: 'calc' });
+      mr += 1;
+    }
+    mr += 1;
+  }
+  mo.getColumn(1).width = 26;
+  mo.getColumn(2).width = 100;
   [34, 13, 13, 13, 11, 10, 10, 10, 10, 10, 15, 15, 15, 12, 13, 9, 24, 14].forEach((w, k) => { fc.getColumn(k + 1).width = w; });
   fc.views = [{ state: 'frozen', ySplit: HDR }];
 
