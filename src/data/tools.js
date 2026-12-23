@@ -59,7 +59,7 @@ export const tools = [
     label: 'Forecasting',
     title: 'Paid Media Forecasting Tool',
     description:
-      'Test a new paid media budget against four independent models and see the floor, consensus, and ceiling instead of a single number.',
+      'Test a new paid media budget against four independent models and see conservative, expected, and stretch scenarios instead of a single number.',
     href: '/tools/paid-media-forecasting',
     addedDate: '2026-12-10',
     linkText: 'Open the tool',

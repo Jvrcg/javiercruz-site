@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import {
   parseCsv, qaReport, MIN_DAYS, channelsOf, dailySeries, dailyPace, funnelAverages, futureDates,
-  weeklyView, periodTable, trailing, trailingDailyAvg, fitPower, modelA, modelB, seasonality, modelC, modelD, ensemble, BASE_OPTIONS, isNum, HORIZONS, REQUIRED_COLS, OPTIONAL_COLS,
+  weeklyView, periodTable, trailing, trailingDailyAvg, stressFactors, applyStress, downstreamSchedule, fitPower, modelA, modelB, seasonality, modelC, modelD, ensemble, BASE_OPTIONS, isNum, HORIZONS, REQUIRED_COLS, OPTIONAL_COLS,
 } from './paidMediaForecastMath.js';
 import { downloadForecastWorkbook } from './paidMediaForecastXlsx.js';
 
@@ -202,9 +202,11 @@ export default function PaidMediaForecast() {
   const [dsOn, setDsOn] = useState(false);
   const [dsName, setDsName] = useState('');
   const [dsPct, setDsPct] = useState('');
+  const [dsLag, setDsLag] = useState('');
   const dsRate = Number(dsPct) / 100;
   const dsActive = dsOn && dsName.trim() !== '' && dsRate > 0;
   const dsLabel = dsName.trim();
+  const dsLagN = Math.max(0, Math.min(365, Math.floor(Number(dsLag) || 0))); // empty = 0 = same day
   // Revenue and ROAS only show when the uploaded file has revenue.
   const hasRevenue = !!rows && rows.some(r => r.revenue > 0);
 
@@ -229,18 +231,23 @@ export default function PaidMediaForecast() {
   const seas = useMemo(() => seasonality(series), [series]);
   const elasticity = useFitB ? (fit.ok ? fit.b : NaN) : customElasticity;
 
+  // Stress test applies to all four models: Spend curve and Seasonality run on the effective spend (fewer clicks per
+  // dollar), and every model's conversions scale with the conversion rate change. Funnel applies both directly.
+  const stress = stressFactors(costChange / 100, cvrChange / 100);
   const results = useMemo(() => ({
-    A: modelA({ fit, dailyTarget, horizon, aov }),
+    A: applyStress(modelA({ fit, dailyTarget: dailyTarget * stress.spend, horizon, aov }), stress.conv),
     B: !cols.clicks ? { ok: false, reason: 'Needs a clicks column in the uploaded file.', totalConv: NaN, totalRev: NaN, daily: [] }
-      : modelB({ funnel, budget, horizon, costLever, costChange: costChange / 100, cvrChange: cvrChange / 100 }),
-    C: partial ? notYet(qaOf(channel)) : modelC({ seas, series, dailyTarget, pace, elasticity, horizon, aov }),
-    D: partial ? notYet(qaOf(channel)) : modelD({ series, budget, horizon, pace, dailyTarget, weight14: weight14 / 100, penalty: penalty / 100, step: step / 100, aov }),
-  }), [cols, fit, dailyTarget, horizon, aov, funnel, budget, costLever, costChange, cvrChange, seas, series, pace, elasticity, weight14, penalty, step, partial, channel, qa]);
+      : modelB({ funnel, budget, horizon, costLever: 'cpc', costChange: costChange / 100, cvrChange: cvrChange / 100 }),
+    C: partial ? notYet(qaOf(channel)) : applyStress(modelC({ seas, series, dailyTarget: dailyTarget * stress.spend, pace, elasticity, horizon, aov }), stress.conv),
+    D: partial ? notYet(qaOf(channel)) : applyStress(modelD({ series, budget, horizon, pace, dailyTarget, weight14: weight14 / 100, penalty: penalty / 100, step: step / 100, aov }), stress.spend * stress.conv),
+  }), [cols, fit, dailyTarget, horizon, aov, funnel, budget, costChange, cvrChange, seas, series, pace, elasticity, weight14, penalty, step, partial, channel, qa]);
 
   const models = MODELS.map(m => ({ ...m, result: results[m.key] }));
   // Significance applies to Models A (spend curve) and C (trend) only. B and D estimate rates: precision, not significance.
   const sigOf = key => (key === 'A' ? (fit.ok ? fit.test : null) : key === 'C' ? (!partial && seas.ok ? seas.test : null) : null);
   const ens = useMemo(() => ensemble(models, settings, budget, horizon, baseChoice), [results, settings, budget, horizon, baseChoice]);
+  // Downstream stage per day for each scenario, shifted by the lag (first days use conversions already in the data).
+  const dsSched = useMemo(() => (dsActive && ens.ok ? downstreamSchedule(series, ens, dsRate, dsLagN, horizon) : null), [dsActive, ens, series, dsRate, dsLagN, horizon]);
 
   const trajectoryData = useMemo(() => {
     const live = ens.ok ? ens.live : [];
@@ -271,11 +278,11 @@ export default function PaidMediaForecast() {
   const [copied, setCopied] = useState(false);
   const periods = useMemo(() => {
     if (!ens.ok) return [];
-    return periodTable(series, results, ens, horizon, periodMode, dailyTarget, aov);
-  }, [ens, series, results, horizon, periodMode, dailyTarget, aov]);
+    return periodTable(series, results, ens, horizon, periodMode, dailyTarget, aov, dsSched);
+  }, [ens, series, results, horizon, periodMode, dailyTarget, aov, dsSched]);
   const periodTotal = periods.length ? {
     days: periods.reduce((a, r) => a + r.days, 0), spend: periods.reduce((a, r) => a + r.spend, 0), conv: periods.reduce((a, r) => a + r.conv, 0),
-    rev: periods.reduce((a, r) => a + r.rev, 0),
+    rev: periods.reduce((a, r) => a + r.rev, 0), ds: periods.reduce((a, r) => a + (isNum(r.ds) ? r.ds : 0), 0),
   } : null;
   // Columns for the projected numbers table. copyOnly columns go into Copy table but show on screen as a sub-line.
   const periodCols = [
@@ -283,8 +290,8 @@ export default function PaidMediaForecast() {
     { h: 'Days', c: r => String(r.days), t: t => String(t.days) },
     { h: 'Spend', c: r => fMoney(r.spend), t: t => fMoney(t.spend) },
     { h: 'Conservative', c: r => fInt(r.floor), t: () => fInt(ens.floorConv) },
-    { h: 'Expected', c: r => fInt(r.conv), t: t => fInt(t.conv), sub: dsActive ? (v => `${fInt(v * dsRate)} ${dsLabel}`) : null, raw: r => r.conv },
-    ...(dsActive ? [{ h: dsLabel, c: r => fInt(r.conv * dsRate), t: t => fInt(t.conv * dsRate), copyOnly: true }] : []),
+    { h: 'Expected', c: r => fInt(r.conv), t: t => fInt(t.conv), sub: dsSched ? (r => `${fInt(r.ds)} ${dsLabel}`) : null, raw: r => r.conv },
+    ...(dsSched ? [{ h: dsSched.lag > 0 ? `${dsLabel} (landing)` : dsLabel, c: r => fInt(r.ds), t: t => fInt(t.ds), copyOnly: true }] : []),
     { h: 'Stretch', c: r => fInt(r.ceil), t: () => fInt(ens.ceilConv) },
     ...(hasRevenue ? [{ h: valueLabel, c: r => fMoney(r.rev), t: t => fMoney(t.rev) }] : []),
     { h: costLabel, c: r => fMoney2(r.cpa), t: t => fMoney2(t.spend / t.conv) },
@@ -378,7 +385,7 @@ export default function PaidMediaForecast() {
   const channelName = channel;
   const exportCurrent = () => runExport('current', () => ({
     kind: 'current', title: `Paid Media Forecast: ${channelName}`, series, excluded: [...excluded],
-    convLabel, costLabel, budget, horizon, costLever, costChange, cvrChange,
+    convLabel, costLabel, budget, horizon, costLever: 'cpc', costChange, cvrChange, dsLag: dsActive ? dsLagN : 0,
     dsName: dsActive ? dsLabel : '', dsPct: dsActive ? Number(dsPct) : null,
     settings, baseChoice, useFitB, customElasticity, weight14, penalty, step, valueType: hasRevenue ? valueType : 'closed',
   }), `paid-media-forecast-${fileSlug(channelName)}-${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -544,6 +551,7 @@ export default function PaidMediaForecast() {
           </div>
         </div>
         <div className="mt-5 space-y-4 border-t border-gray-100 pt-4 text-sm">
+          <p className="text-xs font-bold uppercase tracking-wide text-gray-900">Optional</p>
           {(!dsOn || !stressOn) && (
             <div className="flex flex-wrap gap-x-6 gap-y-2">
               {!dsOn && <button type="button" onClick={() => setDsOn(true)} className="text-blue-600 underline">+ Add downstream pipeline stage (e.g., MQLs, SQLs)</button>}
@@ -560,29 +568,25 @@ export default function PaidMediaForecast() {
                 <span className="text-gray-700">% of {convLower} that become {dsLabel || 'this stage'}</span>
                 <span className="mt-1 flex items-center gap-1"><input type="number" min={0} max={100} step={0.1} value={dsPct} onChange={e => setDsPct(e.target.value)} className="w-24 rounded-md border border-gray-300 px-2 py-1" />%</span>
               </label>
-              <button type="button" onClick={() => { setDsOn(false); setDsName(''); setDsPct(''); }} className="pb-1 text-xs text-blue-600 underline">Remove</button>
-              <p className="w-full text-xs text-gray-500">Applies your conversion rate to the forecast to project a later pipeline stage. Timing is not shifted. This rate is your input, not calculated from the uploaded data.</p>
+              <label className="block">
+                <span className="text-gray-700">Avg. lag (days)</span>
+                <input type="number" min={0} max={365} step={1} value={dsLag} onChange={e => setDsLag(e.target.value)} className="mt-1 block w-24 rounded-md border border-gray-300 px-2 py-1" />
+              </label>
+              <button type="button" onClick={() => { setDsOn(false); setDsName(''); setDsPct(''); setDsLag(''); }} className="pb-1 text-xs text-blue-600 underline">Remove</button>
+              <p className="w-full text-xs text-gray-500">Applies your conversion rate to the forecast to project a later pipeline stage. The lag shifts it later by that many days; the first days use conversions you already have. The rate and lag are your inputs, not calculated from the uploaded data.</p>
             </div>
           )}
           {stressOn && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-3">
                 <p className="font-medium text-gray-900">Stress test</p>
-                {cols.clicks && (
-                  <select value={costLever} onChange={e => { setCostLever(e.target.value); setCostChange(0); }} aria-label="Cost lever" className="rounded-md border border-gray-300 bg-white px-2 py-1 text-sm">
-                    <option value="cpc">CPC</option>
-                    <option value="cpm" disabled={!cols.impressions}>{cols.impressions ? 'CPM' : 'CPM (needs impressions)'}</option>
-                  </select>
-                )}
-                <button type="button" onClick={() => { setStressOn(false); setCostChange(0); setCvrChange(0); setCostLever('cpc'); }} className="text-xs text-blue-600 underline">Remove</button>
+                <button type="button" onClick={() => { setStressOn(false); setCostChange(0); setCvrChange(0); }} className="text-xs text-blue-600 underline">Remove</button>
               </div>
-              {cols.clicks ? (
-                <div className="grid gap-4 md:grid-cols-2">
-                  <SliderRow label={`Expected ${costLever.toUpperCase()} change`} value={costChange} min={-50} max={50} step={1} onChange={setCostChange} display={fSigned(costChange)} />
-                  <SliderRow label="Expected CVR change" value={cvrChange} min={-50} max={50} step={1} onChange={setCvrChange} display={fSigned(cvrChange)} />
-                </div>
-              ) : <p className="text-gray-500">Model B needs a clicks column. Add one to your file to use the funnel stress test.</p>}
-              <p className="text-xs text-gray-500">Applies to Model B (Bottom-up funnel).</p>
+              <div className="grid gap-4 md:grid-cols-2">
+                <SliderRow label="Cost per click change" value={costChange} min={-50} max={50} step={1} onChange={setCostChange} display={fSigned(costChange)} />
+                <SliderRow label="Conversion rate change" value={cvrChange} min={-50} max={50} step={1} onChange={setCvrChange} display={fSigned(cvrChange)} />
+              </div>
+              <p className="text-xs text-gray-500">Applies to all four models. A higher cost per click means each dollar buys fewer clicks.</p>
             </div>
           )}
         </div>
@@ -610,7 +614,7 @@ export default function PaidMediaForecast() {
         const paceConv = trailingDailyAvg(series, 'conversions') * horizon, paceRev = trailingDailyAvg(series, 'revenue') * horizon;
         const cpa30 = v30 > 0 ? s30 / v30 : NaN, roas30 = s30 > 0 ? r30 / s30 : NaN;
         const delta = (now, was) => (isNum(now) && isNum(was) && was > 0 ? (now / was - 1) * 100 : NaN);
-        const fDelta = d => `${d >= 0 ? '+' : ''}${d.toFixed(1)}%`;
+        const fDelta = d => { const r = Math.round(d * 10) / 10 || 0; return `${r >= 0 ? '+' : ''}${r.toFixed(1)}%`; };
         // good: 'up' = higher is better, 'down' = lower is better, null = neutral (volume grows with spend).
         const Badge = ({ d, good }) => {
           if (!isNum(d)) return null;
@@ -618,13 +622,20 @@ export default function PaidMediaForecast() {
             : (good === 'up' ? d > 0 : d < 0) ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800';
           return <span className={`mt-0.5 block text-right`}><span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone}`}>{fDelta(d)} vs. pace</span></span>;
         };
+        // Each row: label, conservative, expected, stretch, format, pace baseline (for the badges), good direction, optional sub-label.
+        const cpaOf = c => budget / c, roasOf = r => r / budget;
+        const dsRows = !dsSched ? [] : dsSched.lag > 0 ? [
+          [`${dsLabel} landing in this period`, dsSched.consInPeriod, dsSched.baseInPeriod, dsSched.stretchInPeriod, fInt, NaN, null, 'Includes ones already in flight from earlier conversions'],
+          [`${dsLabel} generated by this spend`, dsSched.consGenerated, dsSched.baseGenerated, dsSched.stretchGenerated, fInt, NaN, null, 'Includes ones that land after the period'],
+        ] : [[dsLabel, dsSched.consInPeriod, dsSched.baseInPeriod, dsSched.stretchInPeriod, fInt, NaN, null]];
         const rowsS = [
-          [convLabel, ens.floorConv, ens.conv, ens.ceilConv, fInt, delta(ens.conv, paceConv), null],
-          ...(dsActive ? [[dsLabel, ens.floorConv * dsRate, ens.conv * dsRate, ens.ceilConv * dsRate, fInt, NaN, null]] : []),
-          ...(hasRevenue ? [[valueLabel, ens.floorRev, ens.rev, ens.ceilRev, fMoney, delta(ens.rev, paceRev), null]] : []),
-          [blendedCostLabel, budget / ens.floorConv, ens.cpa, budget / ens.ceilConv, fMoney2, delta(ens.cpa, cpa30), 'down'],
-          ...(hasRevenue ? [[ratioLabel, ens.floorRev / budget, ens.roas, ens.ceilRev / budget, fX, delta(ens.roas, roas30), 'up']] : []),
+          [convLabel, ens.floorConv, ens.conv, ens.ceilConv, fInt, paceConv, null],
+          ...dsRows,
+          ...(hasRevenue ? [[valueLabel, ens.floorRev, ens.rev, ens.ceilRev, fMoney, paceRev, null]] : []),
+          [blendedCostLabel, cpaOf(ens.floorConv), ens.cpa, cpaOf(ens.ceilConv), fMoney2, cpa30, 'down'],
+          ...(hasRevenue ? [[ratioLabel, roasOf(ens.floorRev), ens.roas, roasOf(ens.ceilRev), fX, roas30, 'up']] : []),
         ];
+        const lastDate = futureDates(series, horizon).slice(-1)[0];
         return (
           <div className="mt-6 rounded-xl border-2 border-gray-900 bg-white p-5">
             <Eyebrow icon={Target}>{partial ? `Forecast summary (partial forecast: ${n} of 4 models)` : 'Forecast summary'}</Eyebrow>
@@ -633,7 +644,7 @@ export default function PaidMediaForecast() {
               const pace = !isNum(dConv) ? '' : Math.abs(dConv) < 0.05 ? ', in line with your current pace' : `, ${dConv > 0 ? 'up' : 'down'} ${Math.abs(dConv).toFixed(1)}% vs. your current pace`;
               return (
                 <p className="mt-1 text-sm leading-relaxed text-gray-700">
-                  Spending <b className="text-gray-900">{fMoney(budget)}</b> over <b className="text-gray-900">{horizon === 365 ? '1 year' : `${horizon} days`}</b> is expected to drive <b className="text-gray-900">{fInt(ens.conv)} {convLower}</b> at a <b className="text-gray-900">{fMoney2(ens.cpa)} {costLabel}</b>{hasRevenue && isNum(ens.roas) ? ` (${fMoney(ens.rev)} ${valueLower}, ${fX(ens.roas)} ${ratioLower})` : ''}{pace}, with a range of <b className="text-gray-900">{fInt(ens.floorConv)} to {fInt(ens.ceilConv)}</b>.
+                  <b className="text-gray-900">Forecast:</b> Spending <b className="text-gray-900">{fMoney(budget)}</b> over <b className="text-gray-900">{horizon === 365 ? '1 year' : `${horizon} days`}</b> is expected to drive <b className="text-gray-900">{fInt(ens.conv)} {convLower}</b> at a <b className="text-gray-900">{fMoney2(ens.cpa)} {costLabel}</b>{hasRevenue && isNum(ens.roas) ? ` (${fMoney(ens.rev)} ${valueLower}, ${fX(ens.roas)} ${ratioLower})` : ''}{pace}, with a range of <b className="text-gray-900">{fInt(ens.floorConv)} to {fInt(ens.ceilConv)}</b>.
                 </p>
               );
             })()}
@@ -648,23 +659,38 @@ export default function PaidMediaForecast() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rowsS.map(([label, lo, mid, hi, f, d, good]) => (
+                  {rowsS.map(([label, lo, mid, hi, f, was, good, sub]) => (
                     <tr key={label} className="border-b border-gray-100">
-                      <td className="py-2 pr-3 text-gray-700">{label}</td>
-                      <td className="py-2 pr-3 text-right">{f(lo)}</td>
-                      <td className="bg-blue-50 px-3 py-2 text-right text-base font-semibold text-gray-900">{f(mid)}<Badge d={d} good={good} /></td>
-                      <td className="py-2 pl-3 text-right">{f(hi)}</td>
+                      <td className="py-2 pr-3 text-gray-700">{label}{sub && <span className="block text-xs text-gray-500">{sub}</span>}</td>
+                      <td className="py-2 pr-3 text-right">{f(lo)}<Badge d={delta(lo, was)} good={good} /></td>
+                      <td className="bg-blue-50 px-3 py-2 text-right text-base font-semibold text-gray-900">{f(mid)}<Badge d={delta(mid, was)} good={good} /></td>
+                      <td className="py-2 pl-3 text-right">{f(hi)}<Badge d={delta(hi, was)} good={good} /></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="mt-3 text-xs text-gray-500">{horizon === 365 ? '1 year' : `${horizon} days`}, {fMoney(budget)} planned spend, {n} of 4 models in use • Spread: {isNum(ens.conv) && ens.conv > 0 ? ((ens.ceilConv - ens.floorConv) / ens.conv * 100).toFixed(1) + '% of expected' : 'n/a'}</p>
-            <p className="mt-1 text-xs text-gray-500">Pace is your last 30 days of data. Volume is scaled to the {horizon === 365 ? '1 year' : `${horizon} days`} you picked.</p>
+            {dsSched && dsSched.lag > 0 && <p className="mt-3 text-sm text-gray-700">Another <b className="text-gray-900">{fInt(dsSched.baseAfter)} {dsLabel}</b> from this spend will land after {fDay(lastDate)} (expected case).</p>}
+            <p className="mt-3 text-xs text-gray-500">{horizon === 365 ? '1 year' : `${horizon} days`} · {fMoney(budget)} planned spend · {n} of 4 models in use · Pace = your last 30 days of data.</p>
             {ens.baseFallback && <p className="mt-1 text-xs text-amber-800">{BASE_OPTIONS.find(o => o.key === baseChoice).label.replace(' (Default)', '')} is off or unavailable, so Expected uses the median of the models in use.</p>}
           </div>
         );
       })() : <p className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{ens.reason}</p>}
+
+      {/* == what sits behind the three scenarios (closed by default) == */}
+      {ens.ok && (
+        <Accordion title="What assumptions sit behind Conservative, Expected and Stretch?" marginTop={12}>
+          <p>The three scenarios aren't three sets of guesses. The tool runs four different forecasting methods on your own data, for the same budget. <b>Conservative</b> is whichever method comes out lowest, <b>Stretch</b> is whichever comes out highest, and <b>Expected</b> is the spend-curve method by default (you can pick another in Advanced).</p>
+          <p className="mt-3">What each method assumes:</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            <li><b>Spend curve:</b> the relationship between daily spend and {convLower} in your history still holds at the new budget, with each extra dollar buying a little less.</li>
+            <li><b>Funnel:</b> your last 30 days of cost per click and conversion rate stay the same, and volume grows in a straight line with budget.</li>
+            <li><b>Seasonality + trend:</b> your weekday pattern and recent trend continue, scaled to the budget.</li>
+            <li><b>Pace:</b> your recent cost per conversion holds, but gets {penalty}% worse for every {step}% budget increase. That penalty is a judgment call, and you can change it.</li>
+          </ul>
+          <p className="mt-3">All four use the same base: the budget spread evenly by day, the selected channel's history only, no yearly seasonality, and dollar value from your last 30 days' average value per conversion. If you use the stress test, the cost per click and conversion rate changes apply to all four.</p>
+        </Accordion>
+      )}
 
       {/* == charts == */}
       <Card>
@@ -675,7 +701,7 @@ export default function PaidMediaForecast() {
         </div>
         {tab === 'trajectory' ? (
           <>
-            <p className="mb-2 text-xs text-gray-500">Weekly {convLower}. Gray = the last {trajectoryData.rows.filter(r => isNum(r.actual)).length} weeks of actuals. After the divider: the forecast, with the shaded band running from the conservative model to the stretch model. Models A, B and D spread evenly across days; Model C follows the day-of-week pattern.{trajectoryData.shortDays > 0 && ` The last ${trajectoryData.shortDays} days of the horizon don't make a full week, so they're left off the chart. They're included in every total above.`}</p>
+            <p className="mb-2 text-xs text-gray-500">Gray = your last {trajectoryData.rows.filter(r => isNum(r.actual)).length} weeks of actuals. After the divider: Expected, with the shaded band running from Conservative to Stretch.{trajectoryData.shortDays > 0 && ` The last ${trajectoryData.shortDays} days of the horizon don't make a full week, so they're left off the chart. They're included in every total above.`}</p>
             <div className="h-80 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={trajectoryData.rows} margin={{ top: 22, right: 16, bottom: 4, left: 8 }}>
@@ -686,9 +712,6 @@ export default function PaidMediaForecast() {
                   <Tooltip content={<WeeklyTip />} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Area dataKey="range" name="Conservative to stretch" fill="#93c5fd" fillOpacity={0.35} stroke="none" isAnimationActive={false} />
-                  {MODELS.filter(m => results[m.key].ok && settings[m.key].active).map(m => (
-                    <Line key={m.key} dataKey={m.key} name={m.short} stroke={m.color} strokeWidth={1.5} strokeDasharray="4 3" dot={false} isAnimationActive={false} />
-                  ))}
                   <Line dataKey="actual" name="Actual" stroke="#9ca3af" strokeWidth={2.5} dot={{ r: 2.5 }} isAnimationActive={false} connectNulls={false} />
                   <Line dataKey="base" name="Expected" stroke="#111827" strokeWidth={3} dot={{ r: 2.5 }} isAnimationActive={false} />
                 </ComposedChart>
@@ -721,7 +744,7 @@ export default function PaidMediaForecast() {
                   <Scatter name="Included day" data={scatterIn} dataKey="conversions" fill="#2563eb" onClick={toggleDot} cursor="pointer" isAnimationActive={false} />
                   <Scatter name="Excluded day" data={scatterOut} dataKey="conversions" fill="#d1d5db" stroke="#9ca3af" onClick={toggleDot} cursor="pointer" isAnimationActive={false} />
                   {fit.ok && <Line data={curve} dataKey="fitted" name="Fitted curve" stroke="#111827" strokeWidth={2} dot={false} isAnimationActive={false} />}
-                  <ReferenceLine x={dailyTarget} stroke="#dc2626" strokeDasharray="4 3" label={{ value: 'Target daily spend', position: 'top', fontSize: 11, fill: '#dc2626' }} />
+                  <ReferenceLine x={dailyTarget} stroke="#dc2626" strokeDasharray="4 3" label={{ value: 'Planned daily spend', position: 'top', fontSize: 11, fill: '#dc2626' }} />
                   {fit.ok && <ReferenceDot x={dailyTarget} y={fit.a * Math.pow(dailyTarget, fit.b)} r={6} fill="#dc2626" stroke="#fff" />}
                 </ComposedChart>
               </ResponsiveContainer>
@@ -751,13 +774,13 @@ export default function PaidMediaForecast() {
                 {periods.map(r => (
                   <tr key={r.start} className="border-b border-gray-100">
                     {periodCols.filter(c => !c.copyOnly).map((c, k) => (
-                      <td key={c.h} className={`py-1.5 pr-3 ${k > 0 ? 'text-right' : ''} ${c.muted ? 'text-gray-500' : ''}`}>{c.c(r)}{c.sub && <span className="block text-xs font-normal text-gray-500">{c.sub(r.conv)}</span>}</td>
+                      <td key={c.h} className={`py-1.5 pr-3 ${k > 0 ? 'text-right' : ''} ${c.muted ? 'text-gray-500' : ''}`}>{c.c(r)}{c.sub && <span className="block text-xs font-normal text-gray-500">{c.sub(r)}</span>}</td>
                     ))}
                   </tr>
                 ))}
                 <tr className="font-semibold">
                   {periodCols.filter(c => !c.copyOnly).map((c, k) => (
-                    <td key={c.h} className={`py-2 pr-3 ${k > 0 ? 'text-right' : ''} ${c.muted ? 'font-normal text-gray-500' : ''}`}>{c.t(periodTotal)}{c.sub && <span className="block text-xs font-normal text-gray-500">{c.sub(periodTotal.conv)}</span>}</td>
+                    <td key={c.h} className={`py-2 pr-3 ${k > 0 ? 'text-right' : ''} ${c.muted ? 'font-normal text-gray-500' : ''}`}>{c.t(periodTotal)}{c.sub && <span className="block text-xs font-normal text-gray-500">{c.sub(periodTotal)}</span>}</td>
                   ))}
                 </tr>
               </tbody>

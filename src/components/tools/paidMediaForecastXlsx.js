@@ -68,9 +68,9 @@ export function buildForecastWorkbook(ExcelJS, p) {
   const as = wb.addWorksheet('Assumptions');
   const hd = wb.addWorksheet(H, { views: [{ state: 'frozen', ySplit: 2 }] });
 
-  // ---------------- Assumptions (inputs and summaries) + Math_Engine (everything else) ----------------
+  // ---------------- Assumptions (inputs and summaries) + The Math (everything else) ----------------
   // Rows are placed top to bottom. Formulas refer to any row through @@key@@ tokens, which are swapped for
-  // real addresses (Assumptions!$B$n or Math_Engine!$B$n) once every row is placed.
+  // real addresses (Assumptions!$B$n or 'The Math'!$B$n) once every row is placed.
   const A = {};
   const ref = k => `@@${k}@@`;
   const E = f => `=IFERROR(${f},"")`;
@@ -84,7 +84,8 @@ export function buildForecastWorkbook(ExcelJS, p) {
     C: 'Not available: needs 14+ days covering every weekday, and a budget elasticity.',
     D: 'Not available: needs 14+ days and conversions in both the last 14 and last 30 days.',
   };
-  const ms = wb.addWorksheet('Math_Engine', { properties: { tabColor: { argb: 'FF9CA3AF' } } });
+  const MQ = "'The Math'"; // quoted sheet reference for formulas
+  const ms = wb.addWorksheet('The Math', { properties: { tabColor: { argb: 'FF9CA3AF' } } });
   // A writer for one sheet: section headers and key/value lines in columns A (label), B (value), C (note).
   const writer = (ws, sheetName, startRow) => {
     const w = { row: startRow };
@@ -106,24 +107,23 @@ export function buildForecastWorkbook(ExcelJS, p) {
 
   // ===== Assumptions =====
   set(as, 'A1', 'Assumptions', { bold: true, size: 14, color: C.title });
-  set(as, 'C1', 'Yellow cells are inputs you can edit. Everything else is calculated (the working is on the Math_Engine tab).', { italic: true, color: C.muted });
+  set(as, 'C1', `Yellow cells are inputs you can edit. Everything else is calculated (the working is on The Math tab). Dollar values are ${pipe ? 'pipeline' : 'closed-won revenue'}.`, { italic: true, color: C.muted });
   const aw = writer(as, 'Assumptions', 2);
   aw.section('1. Scenario inputs (yellow cells)');
-  aw.line('budget', 'Target total budget', Number.isFinite(p.budget) ? p.budget : `=IFERROR(ROUND(${ref('pace')}*${ref('hz')}*1.25,0),"")`, FMT.money, 'input',
+  aw.line('budget', 'Total planned spend', Number.isFinite(p.budget) ? p.budget : `=IFERROR(ROUND(${ref('pace')}*${ref('hz')}*1.25,0),"")`, FMT.money, 'input',
     Number.isFinite(p.budget) ? 'Total spend for the whole horizon.' : 'Starts at 25% above your trailing 30-day pace. Type over it.');
   aw.line('hz', 'Horizon (days)', p.horizon || 30, FMT.int, 'input', 'Whole number from 1 to 365.');
   aw.line('baseSel', 'Expected model', BASE_LABELS[p.baseChoice] || BASE_LABELS.A, null, 'input');
   as.mergeCells(`B${A.baseSel.row}:D${A.baseSel.row}`);
   as.getCell(`B${A.baseSel.row}`).font = { bold: true };
   set(as, `E${A.baseSel.row}`, 'Pick from the list. If that model is off or unavailable, the median is used.', { color: C.muted });
-  aw.line('lever', 'Cost lever (CPC or CPM)', (p.costLever || 'cpc').toUpperCase(), null, 'input', 'Which cost the Model B stress test moves.');
-  aw.line('costChg', 'Expected cost change', pct(p.costChange), FMT.pct, 'input', 'Model B only.');
-  aw.line('cvrChg', 'Expected CVR change', pct(p.cvrChange), FMT.pct, 'input', 'Model B only.');
+  aw.line('costChg', 'Cost per click change', pct(p.costChange), FMT.pct, 'input', 'Applies to all four models. Each dollar buys fewer clicks when this goes up.');
+  aw.line('cvrChg', 'Conversion rate change', pct(p.cvrChange), FMT.pct, 'input', 'Applies to all four models.');
   aw.line('dsName', 'Downstream stage name (optional)', p.dsName || null, null, 'input', 'For example MQLs. Leave blank for none.');
   aw.line('dsRate', 'Downstream stage rate (optional)', Number.isFinite(p.dsPct) && p.dsPct > 0 ? p.dsPct / 100 : null, FMT.pct, 'input', 'Your input, not calculated from the data.');
+  aw.line('dsLag', 'Downstream stage lag (days)', Number.isFinite(p.dsLag) && p.dsLag > 0 ? Math.floor(p.dsLag) : 0, FMT.int, 'input', 'Whole days from conversion to this stage. 0 = same day.');
   aw.line('convLabel', 'Conversion label', p.convLabel || 'Conversions', null, 'input', 'Used in the Forecast headers.');
   aw.line('costLabel', 'Cost metric label', p.costLabel || 'CPA', null, 'input', 'Used in the Forecast headers.');
-  aw.line('valueType', 'Value type', pipe ? 'Pipeline ($)' : 'Closed-won revenue ($)', null, 'calc', 'Set in the tool. Labels only; export again to change it.');
   aw.line('useB', 'Optional, Model C: use Model A exponent as elasticity (1 or 0)', p.useFitB === false ? 0 : 1, FMT.int, 'input');
   aw.line('custE', 'Optional, Model C: custom elasticity (when the cell above is 0)', Number.isFinite(p.customElasticity) ? p.customElasticity : 1, FMT.dec, 'input', '1.0 = fully proportional.');
   aw.line('w14', 'Optional, Model D: weight on 14-day cost (rest on 30-day)', pct(Number.isFinite(p.weight14) ? p.weight14 : 50), FMT.pct, 'input');
@@ -145,24 +145,24 @@ export function buildForecastWorkbook(ExcelJS, p) {
   aw.line('r2', 'Model A curve fit: R squared', null, FMT.num4, 'calc', 'On the log scale.');
   const asRows = aw.row - 1;
 
-  // ===== Math_Engine =====
-  set(ms, 'A1', 'Math_Engine', { bold: true, size: 14, color: C.title });
+  // ===== The Math =====
+  set(ms, 'A1', 'The Math', { bold: true, size: 14, color: C.title });
   set(ms, 'A2', 'The working behind every number. All formulas, nothing to edit here.', { italic: true, color: C.muted });
-  const mw = writer(ms, 'Math_Engine', 4);
+  const mw = writer(ms, MQ, 4);
   // Model table: availability, totals, ranking and scenario shares.
   mw.section('Models', ['Model', 'Available', 'In use', 'Forecast (total)', 'Median share', 'Conservative share', 'Expected share', 'Stretch share']);
   const MW = {};
   KEYS.forEach(k => { MW[k] = mw.row; mw.row += 1; });
-  const useOf = k => `Math_Engine!$C$${MW[k]}`;
-  const availOf = k => `Math_Engine!$B$${MW[k]}`;
-  const totOf = k => `Math_Engine!$D$${MW[k]}`;
+  const useOf = k => `${MQ}!$C$${MW[k]}`;
+  const availOf = k => `${MQ}!$B$${MW[k]}`;
+  const totOf = k => `${MQ}!$D$${MW[k]}`;
   const shareCol = { cons: 'F', base: 'G', stretch: 'H' };
-  const shareOf = (sc, k) => `Math_Engine!$${shareCol[sc]}$${MW[k]}`;
+  const shareOf = (sc, k) => `${MQ}!$${shareCol[sc]}$${MW[k]}`;
   const mix = (sc, cellOf) => KEYS.map(k => `${shareOf(sc, k)}*N(${cellOf(k)})`).join('+');
   const anyUse = ref('nUse');
   const AVAIL = {
     A: `=IFERROR(IF(AND(${ref('nA')}>=3,${ref('sxx')}>1E-12,ISNUMBER(${ref('totA')})),1,0),0)`,
-    B: `=IFERROR(IF(UPPER(${ref('lever')})="CPM",IF(AND(ISNUMBER(${ref('cpm')}),ISNUMBER(${ref('ctr')}),ISNUMBER(${ref('cvr')})),IF(AND(${ref('cpm')}>0,${ref('adjCpm')}>0,ISNUMBER(${ref('totB')})),1,0),0),IF(AND(ISNUMBER(${ref('cpc')}),ISNUMBER(${ref('cvr')})),IF(AND(${ref('cpc')}>0,${ref('adjCpc')}>0,ISNUMBER(${ref('totB')})),1,0),0)),0)`,
+    B: `=IFERROR(IF(AND(ISNUMBER(${ref('cpc')}),ISNUMBER(${ref('cvr')})),IF(AND(${ref('cpc')}>0,${ref('adjCpc')}>0,ISNUMBER(${ref('totB')})),1,0),0),0)`,
     C: `=IFERROR(IF(AND(${ref('n')}>=14,${ref('avgC')}>0,${ref('wdays')}=7,ISNUMBER(${ref('elas')}),ISNUMBER(${ref('pace')}),ISNUMBER(${ref('scale')})),IF(${ref('pace')}>0,1,0),0),0)`,
     D: `=IFERROR(IF(AND(${ref('n')}>=14,ISNUMBER(${ref('cpa14')}),ISNUMBER(${ref('cpa30')}),ISNUMBER(${ref('totD')})),1,0),0)`,
   };
@@ -204,11 +204,13 @@ export function buildForecastWorkbook(ExcelJS, p) {
   mw.line('baseUsed', 'Expected model used', `=IF(${ref('nUse')}=0,"",IF(${ref('baseOn')}=1,"Model "&${ref('baseCode')},IF(${ref('baseCode')}="M","Median of the models in use","Median (chosen model is off or unavailable)")))`, null, 'calc');
   mw.gap();
   mw.section('Model totals and settings in use');
-  mw.line('totA', 'Model A forecast (total)', E(`${ref('a')}*POWER(${ref('target')},${ref('b')})*${ref('hz')}`), FMT.dec, 'calc', 'a x (target daily spend ^ b) x horizon days');
-  mw.line('totB', 'Model B forecast (total)', E(`IF(UPPER(${ref('lever')})="CPM",(${ref('budget')}/${ref('adjCpm')})*1000*${ref('ctr')},${ref('budget')}/${ref('adjCpc')})*MAX(0,${ref('adjCvr')})`), FMT.dec, 'calc', 'CPC: (budget / CPC) x CVR. CPM: ((budget / CPM) x 1,000) x CTR x CVR.');
+  mw.line('stressSpend', 'Stress test: spend factor', E(`1/(1+${ref('costChg')})`), FMT.num4, 'calc', 'Clicks per dollar vs today. 1 = no change.');
+  mw.line('stressConv', 'Stress test: conversion factor', `=MAX(0,1+${ref('cvrChg')})`, FMT.num4, 'calc', '1 = no change.');
+  mw.line('totA', 'Model A forecast (total)', E(`${ref('a')}*POWER(${ref('target')}*${ref('stressSpend')},${ref('b')})*${ref('hz')}*${ref('stressConv')}`), FMT.dec, 'calc', 'a x (target daily spend x spend factor) ^ b x horizon days x conversion factor');
+  mw.line('totB', 'Model B forecast (total)', E(`${ref('budget')}/${ref('adjCpc')}*MAX(0,${ref('adjCvr')})`), FMT.dec, 'calc', '(budget / adjusted CPC) x adjusted CVR');
   mw.line('totC', 'Model C forecast (total)', `=IF(${availOf('C')}=1,SUM(Daily!$G$5:$G$${4 + MAX_DAYS}),"")`, FMT.dec, 'calc', 'Sum of the day-by-day values on the Daily tab.');
-  mw.line('totD', 'Model D forecast (total)', E(`IF(${ref('cpaD')}>0,${ref('budget')}/${ref('cpaD')},"")`), FMT.dec, 'calc', 'budget / cost per conversion used');
-  mw.line('target', 'Target daily spend', E(`IF(${ref('hz')}>0,${ref('budget')}/${ref('hz')},0)`), FMT.money2, 'calc', 'Budget divided by horizon days.');
+  mw.line('totD', 'Model D forecast (total)', E(`IF(${ref('cpaD')}>0,${ref('budget')}/${ref('cpaD')}*${ref('stressSpend')}*${ref('stressConv')},"")`), FMT.dec, 'calc', 'budget / cost per conversion used x both stress factors');
+  mw.line('target', 'Planned daily spend', E(`IF(${ref('hz')}>0,${ref('budget')}/${ref('hz')},0)`), FMT.money2, 'calc', 'Total planned spend divided by horizon days.');
   mw.line('dsOn', 'Downstream stage active', `=IF(AND(${ref('dsName')}<>"",N(${ref('dsRate')})>0),1,0)`, FMT.int, 'calc');
   mw.gap();
   mw.section('Data window');
@@ -232,17 +234,16 @@ export function buildForecastWorkbook(ExcelJS, p) {
   mw.line('syy', 'Syy', E(`SUMPRODUCT(${R.ly},${R.ly})-${ref('nA')}*${ref('my')}^2`), FMT.num4, 'calc');
   mw.gap();
   mw.section('Model B: bottom-up funnel');
-  mw.line('adjCpc', 'Adjusted CPC', E(`${ref('cpc')}*(1+IF(UPPER(${ref('lever')})="CPC",${ref('costChg')},0))`), FMT.money2, 'calc');
-  mw.line('adjCpm', 'Adjusted CPM', E(`${ref('cpm')}*(1+IF(UPPER(${ref('lever')})="CPM",${ref('costChg')},0))`), FMT.money2, 'calc');
+  mw.line('adjCpc', 'Adjusted CPC', E(`${ref('cpc')}*(1+${ref('costChg')})`), FMT.money2, 'calc');
   mw.line('adjCvr', 'Adjusted CVR', E(`${ref('cvr')}*(1+${ref('cvrChg')})`), '0.00%', 'calc');
   mw.gap();
   mw.section('Model C: seasonality + trend');
   mw.line('avgC', 'Average conversions per day (all history)', E(`SUMIFS(${R.conv},${R.has},1)/${ref('n')}`), FMT.dec, 'calc');
-  A.idx1 = { sheet: 'Math_Engine', row: mw.row };
+  A.idx1 = { sheet: MQ, row: mw.row };
   ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].forEach((d, k) => {
     mw.line(`idx${k + 1}`, `Day-of-week index, ${d}`, E(`AVERAGEIFS(${R.conv},${R.wd},${k + 1})/${ref('avgC')}`), FMT.num4, 'calc', k === 0 ? "Each weekday's average conversions divided by the overall daily average." : null);
   });
-  const idxRange = `Math_Engine!$B$${A.idx1.row}:$B$${A.idx1.row + 6}`;
+  const idxRange = `${MQ}!$B$${A.idx1.row}:$B$${A.idx1.row + 6}`;
   mw.line('wdays', 'Weekdays present in the data', `=${[1, 2, 3, 4, 5, 6, 7].map(k => `IF(COUNTIF(${R.wd},${k})>0,1,0)`).join('+')}`, FMT.int, 'calc', 'Needs all 7.');
   mw.line('mt', 'Mean day index', E(`SUM(${R.t})/${ref('n')}`), FMT.num4, 'calc');
   mw.line('myC', 'Mean deseasonalized conversions', E(`SUM(${R.y})/${ref('n')}`), FMT.num4, 'calc');
@@ -251,7 +252,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   mw.line('slope', 'Daily trend (conversions per day, per day)', E(`IF(${ref('stt')}>0,${ref('sty')}/${ref('stt')},0)`), FMT.num4, 'calc', 'Straight line fitted to conversions after removing the weekday pattern.');
   mw.line('icpt', 'Trend intercept', E(`${ref('myC')}-${ref('slope')}*${ref('mt')}`), FMT.num4, 'calc', 'Trend value at day index 0 (the first date is day 1).');
   mw.line('elas', 'Elasticity used', E(`IF(${ref('useB')}=1,IF(${availOf('A')}=1,${ref('b')},""),${ref('custE')})`), FMT.num4, 'calc');
-  mw.line('scale', 'Budget scale', E(`POWER(${ref('target')}/${ref('pace')},${ref('elas')})`), FMT.num4, 'calc', '(target daily spend / pace) ^ elasticity');
+  mw.line('scale', 'Spend scale', E(`POWER(${ref('target')}*${ref('stressSpend')}/${ref('pace')},${ref('elas')})`), FMT.num4, 'calc', '(planned daily spend x spend factor / pace) ^ elasticity');
   mw.gap();
   mw.section('Model D: trailing pace anchor');
   mw.line('s14', 'Trailing 14-day spend', E(`SUMIFS(${R.spend},${R.date},">="&(${ref('last')}-13))`), FMT.money2, 'calc');
@@ -259,7 +260,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   mw.line('cpa14', '14-day cost per conversion', E(`IF(${ref('v14')}>0,${ref('s14')}/${ref('v14')},"")`), FMT.money2, 'calc');
   mw.line('cpa30', '30-day cost per conversion', E(`IF(${ref('v30')}>0,${ref('s30')}/${ref('v30')},"")`), FMT.money2, 'calc');
   mw.line('baseD', 'Blended cost per conversion', E(`${ref('w14')}*${ref('cpa14')}+(1-${ref('w14')})*${ref('cpa30')}`), FMT.money2, 'calc');
-  mw.line('incr', 'Budget change vs pace', E(`IF(ISNUMBER(${ref('pace')}),IF(${ref('pace')}>0,${ref('target')}/${ref('pace')}-1,0),0)`), FMT.pct, 'calc');
+  mw.line('incr', 'Spend change vs pace', E(`IF(ISNUMBER(${ref('pace')}),IF(${ref('pace')}>0,${ref('target')}/${ref('pace')}-1,0),0)`), FMT.pct, 'calc');
   mw.line('mult', 'Penalty multiplier', E(`IF(AND(${ref('incr')}>0,${ref('step')}>0),1+${ref('pen')}*${ref('incr')}/${ref('step')},1)`), FMT.num4, 'calc');
   mw.line('cpaD', 'Cost per conversion used', E(`${ref('baseD')}*${ref('mult')}`), FMT.money2, 'calc');
 
@@ -276,10 +277,10 @@ export function buildForecastWorkbook(ExcelJS, p) {
   setA('r2', E(`${ref('sxy')}^2/(${ref('sxx')}*${ref('syy')})`));
 
   as.getCell(`B${A.baseSel.row}`).dataValidation = { type: 'list', allowBlank: false, formulae: [`"${['A', 'median', 'B', 'C', 'D'].map(k => BASE_LABELS[k]).join(',')}"`], showErrorMessage: true, error: 'Pick an expected model from the list.' };
-  as.getCell(`B${A.lever.row}`).dataValidation = { type: 'list', allowBlank: false, formulae: ['"CPC,CPM"'], showErrorMessage: true, error: 'Enter CPC or CPM.' };
+  as.getCell(`B${A.dsLag.row}`).dataValidation = { type: 'whole', operator: 'between', allowBlank: true, formulae: [0, MAX_DAYS], showErrorMessage: true, error: 'Enter a whole number of days from 0 to 365.' };
   as.getCell(`B${A.useB.row}`).dataValidation = { type: 'list', allowBlank: false, formulae: ['"1,0"'], showErrorMessage: true, error: 'Enter 1 or 0.' };
   as.getCell(`B${A.hz.row}`).dataValidation = { type: 'whole', operator: 'between', allowBlank: false, formulae: [1, MAX_DAYS], showErrorMessage: true, error: 'Enter a whole number from 1 to 365.' };
-  as.getCell(`B${A.budget.row}`).dataValidation = { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, error: 'Budget must be 0 or more.' };
+  as.getCell(`B${A.budget.row}`).dataValidation = { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, error: 'Total planned spend must be 0 or more.' };
   [58, 16, 17, 15, 70].forEach((w, k) => { as.getColumn(k + 1).width = w; });
   [44, 16, 12, 16, 13, 18, 16, 14].forEach((w, k) => { ms.getColumn(k + 1).width = w; });
   if (asRows > 34) throw new Error(`Assumptions has ${asRows} rows; keep it under 35.`);
@@ -328,7 +329,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   // ---------------- Daily ----------------
   set(dy, 'A1', 'Daily forecast', { bold: true, size: 14, color: C.title });
   set(dy, 'A2', 'Day by day schedule the Forecast tab adds up by week. Rows past the horizon stay blank.', { italic: true, color: C.muted });
-  const DH = ['Day', 'Date', 'Week', 'Target spend', 'Model A', 'Model B', 'Model C', 'Model D', 'Conservative', 'Expected', 'Stretch'];
+  const DH = ['Day', 'Date', 'Week', 'Planned spend', 'Model A', 'Model B', 'Model C', 'Model D', 'Conservative', 'Expected', 'Stretch', 'Downstream conservative', 'Downstream expected', 'Downstream stretch'];
   DH.forEach((h, k) => set(dy, dy.getCell(4, k + 1).address, h, { kind: 'head' }));
   const D0 = 5, D1 = D0 + MAX_DAYS - 1;
   const dr = col => `Daily!$${col}$${D0}:$${col}$${D1}`;
@@ -340,39 +341,47 @@ export function buildForecastWorkbook(ExcelJS, p) {
     set(dy, `D${r}`, `=IF(B${r}="","",${ref('target')})`, { fmt: FMT.money2 });
     set(dy, `E${r}`, `=IF(B${r}="","",IF(${availOf('A')}=1,${ref('totA')}/${ref('hz')},""))`, { fmt: FMT.dec });
     set(dy, `F${r}`, `=IF(B${r}="","",IF(${availOf('B')}=1,${ref('totB')}/${ref('hz')},""))`, { fmt: FMT.dec });
-    set(dy, `G${r}`, `=IF(B${r}="","",IF(${availOf('C')}=1,MAX(0,${ref('icpt')}+${ref('slope')}*(B${r}-${ref('first')}+1))*INDEX(${idxRange},WEEKDAY(B${r},1))*${ref('scale')},""))`, { fmt: FMT.dec });
+    set(dy, `G${r}`, `=IF(B${r}="","",IF(${availOf('C')}=1,MAX(0,${ref('icpt')}+${ref('slope')}*(B${r}-${ref('first')}+1))*INDEX(${idxRange},WEEKDAY(B${r},1))*${ref('scale')}*${ref('stressConv')},""))`, { fmt: FMT.dec });
     set(dy, `H${r}`, `=IF(B${r}="","",IF(${availOf('D')}=1,${ref('totD')}/${ref('hz')},""))`, { fmt: FMT.dec });
     const mcell = k => `${({ A: 'E', B: 'F', C: 'G', D: 'H' })[k]}${r}`;
     set(dy, `I${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('cons', mcell)})`, { fmt: FMT.dec });
     set(dy, `J${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('base', mcell)})`, { fmt: FMT.dec, bold: true });
     set(dy, `K${r}`, `=IF(OR(B${r}="",${anyUse}=0),"",${mix('stretch', mcell)})`, { fmt: FMT.dec });
+    // Downstream stage landing on this day: days up to the lag use actual conversions from the data (last date + day - lag);
+    // later days use the scenario's forecast from (day - lag). Both x the stage rate.
+    for (const [dc, src] of [['L', 'I'], ['M', 'J'], ['N', 'K']]) {
+      set(dy, `${dc}${r}`, `=IF(OR(B${r}="",${ref('dsOn')}<>1),"",IFERROR(IF(A${r}<=${ref('dsLag')},SUMIFS(${R.conv},${R.date},${ref('last')}+A${r}-${ref('dsLag')}),INDEX(${dr(src)},A${r}-${ref('dsLag')}))*${ref('dsRate')},""))`, { fmt: FMT.dec });
+    }
   }
-  [7, 14, 7, 13, 11, 11, 11, 11, 13, 11, 11].forEach((w, k) => { dy.getColumn(k + 1).width = w; });
+  [7, 14, 7, 13, 11, 11, 11, 11, 13, 11, 11, 15, 15, 15].forEach((w, k) => { dy.getColumn(k + 1).width = w; });
 
   // ---------------- Forecast ----------------
   set(fc, 'A1', p.title || 'Paid Media Forecast', { bold: true, size: 14, color: C.title });
   set(fc, 'A2', 'Live formulas. Edit the yellow cells on the Assumptions tab, or paste new rows into Historical_Data.', { italic: true, color: C.muted });
-  const T = 17;                       // total row
-  const F0 = T + 1, F1 = F0 + MAX_WEEKS - 1;
-  const cols = 'ABCDEFGHIJKLMNOP';
-  const [cP, cDays, cSp, cFl, cBase, cCe, cA, cB, cC, cD, cDs, cRev, cCpa, cRoas, cBar, cStart] = cols.split('');
+  const cols = 'ABCDEFGHIJKLMNOPQR';
+  const [cP, cDays, cSp, cFl, cBase, cCe, cA, cB, cC, cD, cDsC, cDsE, cDsS, cRev, cCpa, cRoas, cBar, cStart] = cols.split('');
   const modelCol = { A: cA, B: cB, C: cC, D: cD };
-  const dailyCol = { A: 'E', B: 'F', C: 'G', D: 'H', cons: 'I', base: 'J', stretch: 'K' };
+  const dailyCol = { A: 'E', B: 'F', C: 'G', D: 'H', cons: 'I', base: 'J', stretch: 'K', dsC: 'L', dsE: 'M', dsS: 'N' };
 
   // Summary block: plain-text labels in column A, formulas in column B, live details (which model, labels) in column C.
+  // Row positions below the summary follow its length: title, header row, total row, then the weeks.
+  const S_LEN = 12, TITLE = 4 + S_LEN + 1, HDR = TITLE + 1, T = HDR + 1;
+  const F0 = T + 1, F1 = F0 + MAX_WEEKS - 1;
   const S = [
     ['Expected', `=IF(${anyUse}>0,${cBase}${T},"")`, FMT.int, `=${ref('convLabel')}`],
     ['Expected model', `=${ref('baseUsed')}`, null],
-    ['Downstream stage', `=IF(${ref('dsOn')}=1,${cDs}${T},"")`, FMT.int, `=IF(${ref('dsOn')}=1,${ref('dsName')},"None set")`],
+    ['Downstream: landing in this period', `=IF(${ref('dsOn')}=1,${cDsE}${T},"")`, FMT.int, `=IF(${ref('dsOn')}=1,${ref('dsName')}&" (includes ones already in flight from earlier conversions)","None set")`],
+    ['Downstream: generated by this spend', `=IF(AND(${ref('dsOn')}=1,${anyUse}>0),${cBase}${T}*${ref('dsRate')},"")`, FMT.int, `=IF(${ref('dsOn')}=1,${ref('dsName')}&" (includes ones that land after the period)","None set")`],
     [VAL, `=${cRev}${T}`, FMT.money],
     ['Blended cost per conversion', `=${cCpa}${T}`, FMT.money2, `=${ref('costLabel')}`],
     [RAT, `=${cRoas}${T}`, FMT.x],
     ['Conservative', `=${cFl}${T}`, FMT.int, `=IF(${ref('consKey')}="","","Model "&${ref('consKey')}&" (lowest model)")`],
     ['Stretch', `=${cCe}${T}`, FMT.int, `=IF(${ref('stretchKey')}="","","Model "&${ref('stretchKey')}&" (highest model)")`],
     ['Spread', `=IFERROR((${cCe}${T}-${cFl}${T})/${cBase}${T},"")`, FMT.pct, '(stretch minus conservative) divided by expected'],
-    ['Budget', `=${ref('budget')}`, FMT.money],
+    ['Total planned spend', `=${ref('budget')}`, FMT.money],
     ['Horizon (days)', `=${ref('hz')}`, FMT.int],
   ];
+  if (S.length !== S_LEN) throw new Error('Forecast summary length changed; update S_LEN.');
   S.forEach(([label, f, fmt, detail], k) => {
     const r = 4 + k;
     set(fc, `A${r}`, label, { bold: k === 0 });
@@ -380,14 +389,15 @@ export function buildForecastWorkbook(ExcelJS, p) {
     if (detail) set(fc, `C${r}`, detail, { color: C.muted });
   });
   set(fc, 'A3', `=${ref('matchNote')}`, { italic: true, color: 'FF374151' });
-  set(fc, 'A15', 'Weekly schedule', { bold: true, size: 12, color: C.title });
+  set(fc, `A${TITLE}`, 'Weekly schedule', { bold: true, size: 12, color: C.title });
 
   const HEADS = {
-    [cP]: 'Period', [cDays]: 'Days', [cSp]: 'Target spend', [cFl]: 'Conservative', [cBase]: 'Expected', [cCe]: 'Stretch',
-    [cA]: 'Model A', [cB]: 'Model B', [cC]: 'Model C', [cD]: 'Model D', [cDs]: `=IF(${ref('dsOn')}=1,${ref('dsName')},"Downstream")`,
+    [cP]: 'Period', [cDays]: 'Days', [cSp]: 'Planned spend', [cFl]: 'Conservative', [cBase]: 'Expected', [cCe]: 'Stretch',
+    [cA]: 'Model A', [cB]: 'Model B', [cC]: 'Model C', [cD]: 'Model D',
+    [cDsC]: `=IF(${ref('dsOn')}=1,${ref('dsName')},"Downstream")&" (conservative)"`, [cDsE]: `=IF(${ref('dsOn')}=1,${ref('dsName')},"Downstream")&" (expected)"`, [cDsS]: `=IF(${ref('dsOn')}=1,${ref('dsName')},"Downstream")&" (stretch)"`,
     [cRev]: VAL, [cCpa]: `=${ref('costLabel')}`, [cRoas]: RAT, [cBar]: 'Trajectory', [cStart]: 'Week start',
   };
-  for (const c of cols) set(fc, `${c}16`, HEADS[c], { kind: 'head' });
+  for (const c of cols) set(fc, `${c}${HDR}`, HEADS[c], { kind: 'head' });
   const baseRange = `$${cBase}$${F0}:$${cBase}$${F1}`;
 
   for (let w = 1; w <= MAX_WEEKS; w++) {
@@ -403,7 +413,10 @@ export function buildForecastWorkbook(ExcelJS, p) {
     for (const [sc, col] of [['cons', cFl], ['base', cBase], ['stretch', cCe]]) {
       set(fc, `${col}${r}`, `=IF(OR(${blank},${anyUse}=0),"",SUMIFS(${dr(dailyCol[sc])},${dr('C')},${w}))`, { fmt: FMT.int, bold: sc === 'base' });
     }
-    set(fc, `${cDs}${r}`, `=IF(OR(${cBase}${r}="",${ref('dsOn')}<>1),"",${cBase}${r}*${ref('dsRate')})`, { fmt: FMT.int });
+    // Downstream landing each week (lag applied on the Daily tab).
+    for (const [col, dk] of [[cDsC, 'dsC'], [cDsE, 'dsE'], [cDsS, 'dsS']]) {
+      set(fc, `${col}${r}`, `=IF(OR(${blank},${ref('dsOn')}<>1),"",SUMIFS(${dr(dailyCol[dk])},${dr('C')},${w}))`, { fmt: FMT.int });
+    }
     set(fc, `${cRev}${r}`, `=IF(OR(${cBase}${r}="",${ref('hasRev')}<>1),"",${cBase}${r}*${ref('aov')})`, { fmt: FMT.money });
     set(fc, `${cCpa}${r}`, `=IF(${cBase}${r}="","",IF(${cBase}${r}>0,${cSp}${r}/${cBase}${r},""))`, { fmt: FMT.money2 });
     set(fc, `${cRoas}${r}`, `=IF(${cRev}${r}="","",IF(${cSp}${r}>0,${cRev}${r}/${cSp}${r},""))`, { fmt: FMT.x });
@@ -420,15 +433,15 @@ export function buildForecastWorkbook(ExcelJS, p) {
   set(fc, `${cFl}${T}`, `=${ref('consTot')}`, { fmt: FMT.int, bold: true });
   set(fc, `${cBase}${T}`, `=IF(${anyUse}>0,SUM(${rng(cBase)}),"")`, { fmt: FMT.int, bold: true });
   set(fc, `${cCe}${T}`, `=${ref('stretchTot')}`, { fmt: FMT.int, bold: true });
-  set(fc, `${cDs}${T}`, `=IF(OR(${cBase}${T}="",${ref('dsOn')}<>1),"",${cBase}${T}*${ref('dsRate')})`, { fmt: FMT.int, bold: true });
+  for (const col of [cDsC, cDsE, cDsS]) set(fc, `${col}${T}`, `=IF(OR(${cStart}${F0}="",${ref('dsOn')}<>1),"",SUM(${rng(col)}))`, { fmt: FMT.int, bold: true });
   set(fc, `${cRev}${T}`, `=IF(OR(${cBase}${T}="",${ref('hasRev')}<>1),"",SUM(${rng(cRev)}))`, { fmt: FMT.money, bold: true });
   set(fc, `${cCpa}${T}`, `=IF(${cBase}${T}="","",IF(${cBase}${T}>0,${cSp}${T}/${cBase}${T},""))`, { fmt: FMT.money2, bold: true });
   set(fc, `${cRoas}${T}`, `=IF(${cRev}${T}="","",IF(${cSp}${T}>0,${cRev}${T}/${cSp}${T},""))`, { fmt: FMT.x, bold: true });
   for (const c of cols) fc.getCell(`${c}${T}`).border = { top: thin, bottom: thin };
-  [30, 13, 13, 13, 11, 10, 10, 10, 10, 10, 13, 12, 13, 9, 24, 14].forEach((w, k) => { fc.getColumn(k + 1).width = w; });
-  fc.views = [{ state: 'frozen', ySplit: 16 }];
+  [34, 13, 13, 13, 11, 10, 10, 10, 10, 10, 15, 15, 15, 12, 13, 9, 24, 14].forEach((w, k) => { fc.getColumn(k + 1).width = w; });
+  fc.views = [{ state: 'frozen', ySplit: HDR }];
 
-  // Swap @@key@@ tokens for real addresses on Assumptions or Math_Engine.
+  // Swap @@key@@ tokens for real addresses on Assumptions or The Math.
   const missing = new Set();
   const resolve = f => f.replace(/@@(\w+)@@/g, (_, k) => { if (!(k in A)) { missing.add(k); return k; } return `${A[k].sheet}!$B$${A[k].row}`; });
   for (const ws of wb.worksheets) {
