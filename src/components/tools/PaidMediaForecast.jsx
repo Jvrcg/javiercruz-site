@@ -533,9 +533,9 @@ export default function PaidMediaForecast() {
             </div>
             {horizon === 365 && (
               // History is the days of data for the selected channel: what the models run on.
-              <p className="mt-2 text-xs text-gray-500">{series.length < 365
+              <p role="note" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{series.length < 365
                 ? `Based on ${fInt(series.length)} days of data. Annual seasonality (like Q4 spikes) is not factored into this 1-year projection.`
-                : 'Directional estimate only. Forecasts beyond 90 days do not adjust for annual seasonality.'}</p>
+                : 'Directional estimate only. Forecasts beyond 90 days do not adjust for annual seasonality.'}</span></p>
             )}
             {hasRevenue && (
               <div className="mt-4">

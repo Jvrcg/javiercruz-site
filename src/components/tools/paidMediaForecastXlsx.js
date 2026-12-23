@@ -68,9 +68,9 @@ export function buildForecastWorkbook(ExcelJS, p) {
   const as = wb.addWorksheet('Assumptions');
   const hd = wb.addWorksheet(H, { views: [{ state: 'frozen', ySplit: 2 }] });
 
-  // ---------------- Assumptions (inputs and summaries) + The Math (everything else) ----------------
+  // ---------------- Assumptions (inputs and summaries) + The_Math (everything else) ----------------
   // Rows are placed top to bottom. Formulas refer to any row through @@key@@ tokens, which are swapped for
-  // real addresses (Assumptions!$B$n or 'The Math'!$B$n) once every row is placed.
+  // real addresses (Assumptions!$B$n or 'The_Math'!$B$n) once every row is placed.
   const A = {};
   const ref = k => `@@${k}@@`;
   const E = f => `=IFERROR(${f},"")`;
@@ -84,8 +84,8 @@ export function buildForecastWorkbook(ExcelJS, p) {
     C: 'Not available: needs 14+ days covering every weekday, and a budget elasticity.',
     D: 'Not available: needs 14+ days and conversions in both the last 14 and last 30 days.',
   };
-  const MQ = "'The Math'"; // quoted sheet reference for formulas
-  const ms = wb.addWorksheet('The Math', { properties: { tabColor: { argb: 'FF9CA3AF' } } });
+  const MQ = 'The_Math'; // quoted sheet reference for formulas
+  const ms = wb.addWorksheet('The_Math', { properties: { tabColor: { argb: 'FF9CA3AF' } } });
   // A writer for one sheet: section headers and key/value lines in columns A (label), B (value), C (note).
   const writer = (ws, sheetName, startRow) => {
     const w = { row: startRow };
@@ -107,7 +107,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
 
   // ===== Assumptions =====
   set(as, 'A1', 'Assumptions', { bold: true, size: 14, color: C.title });
-  set(as, 'C1', `Yellow cells are inputs you can edit. Everything else is calculated (the working is on The Math tab). Dollar values are ${pipe ? 'pipeline' : 'closed-won revenue'}.`, { italic: true, color: C.muted });
+  set(as, 'C1', `Yellow cells are inputs you can edit. Everything else is calculated (the working is on The_Math tab). Dollar values are ${pipe ? 'pipeline' : 'closed-won revenue'}.`, { italic: true, color: C.muted });
   const aw = writer(as, 'Assumptions', 2);
   aw.section('1. Scenario inputs (yellow cells)');
   aw.line('budget', 'Total planned spend', Number.isFinite(p.budget) ? p.budget : `=IFERROR(ROUND(${ref('pace')}*${ref('hz')}*1.25,0),"")`, FMT.money, 'input',
@@ -145,8 +145,8 @@ export function buildForecastWorkbook(ExcelJS, p) {
   aw.line('r2', 'Model A curve fit: R squared', null, FMT.num4, 'calc', 'On the log scale.');
   const asRows = aw.row - 1;
 
-  // ===== The Math =====
-  set(ms, 'A1', 'The Math', { bold: true, size: 14, color: C.title });
+  // ===== The_Math =====
+  set(ms, 'A1', 'The_Math', { bold: true, size: 14, color: C.title });
   set(ms, 'A2', 'The working behind every number. All formulas, nothing to edit here.', { italic: true, color: C.muted });
   const mw = writer(ms, MQ, 4);
   // Model table: availability, totals, ranking and scenario shares.
@@ -206,7 +206,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   mw.section('Model totals and settings in use');
   mw.line('stressSpend', 'Stress test: spend factor', E(`1/(1+${ref('costChg')})`), FMT.num4, 'calc', 'Clicks per dollar vs today. 1 = no change.');
   mw.line('stressConv', 'Stress test: conversion factor', `=MAX(0,1+${ref('cvrChg')})`, FMT.num4, 'calc', '1 = no change.');
-  mw.line('totA', 'Model A forecast (total)', E(`${ref('a')}*POWER(${ref('target')}*${ref('stressSpend')},${ref('b')})*${ref('hz')}*${ref('stressConv')}`), FMT.dec, 'calc', 'a x (target daily spend x spend factor) ^ b x horizon days x conversion factor');
+  mw.line('totA', 'Model A forecast (total)', E(`${ref('a')}*POWER(${ref('target')}*${ref('stressSpend')},${ref('b')})*${ref('hz')}*${ref('stressConv')}`), FMT.dec, 'calc', 'a x (planned daily spend x spend factor) ^ b x horizon days x conversion factor');
   mw.line('totB', 'Model B forecast (total)', E(`${ref('budget')}/${ref('adjCpc')}*MAX(0,${ref('adjCvr')})`), FMT.dec, 'calc', '(budget / adjusted CPC) x adjusted CVR');
   mw.line('totC', 'Model C forecast (total)', `=IF(${availOf('C')}=1,SUM(Daily!$G$5:$G$${4 + MAX_DAYS}),"")`, FMT.dec, 'calc', 'Sum of the day-by-day values on the Daily tab.');
   mw.line('totD', 'Model D forecast (total)', E(`IF(${ref('cpaD')}>0,${ref('budget')}/${ref('cpaD')}*${ref('stressSpend')}*${ref('stressConv')},"")`), FMT.dec, 'calc', 'budget / cost per conversion used x both stress factors');
@@ -441,7 +441,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   [34, 13, 13, 13, 11, 10, 10, 10, 10, 10, 15, 15, 15, 12, 13, 9, 24, 14].forEach((w, k) => { fc.getColumn(k + 1).width = w; });
   fc.views = [{ state: 'frozen', ySplit: HDR }];
 
-  // Swap @@key@@ tokens for real addresses on Assumptions or The Math.
+  // Swap @@key@@ tokens for real addresses on Assumptions or The_Math.
   const missing = new Set();
   const resolve = f => f.replace(/@@(\w+)@@/g, (_, k) => { if (!(k in A)) { missing.add(k); return k; } return `${A[k].sheet}!$B$${A[k].row}`; });
   for (const ws of wb.worksheets) {
