@@ -505,7 +505,7 @@ export default function PaidMediaForecast() {
   const barRef = useRef(null);
   const step2Ref = useRef(null); // the Scenario inputs card
   const [dataOpen, setDataOpen] = useState(false); // Change file reopens the full upload card
-  useEffect(() => { setDataOpen(false); }, [rows]);
+  useEffect(() => { setDataOpen(false); setQaOpen(null); }, [rows]);
   const [qaOpen, setQaOpen] = useState(null); // null = open only when the data check flags something
   const [headerH, setHeaderH] = useState(0);
   const [pastData, setPastData] = useState(false);
