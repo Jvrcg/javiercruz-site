@@ -503,7 +503,9 @@ export default function PaidMediaForecast() {
   // Its controls write to the same state as the main inputs, so both always match.
   const dataCardRef = useRef(null);
   const barRef = useRef(null);
-  const step2Ref = useRef(null); // the Edit link in the bar jumps here
+  const step2Ref = useRef(null); // the Scenario inputs card
+  const [dataOpen, setDataOpen] = useState(false); // Change file reopens the full upload card
+  useEffect(() => { setDataOpen(false); }, [rows]);
   const [qaOpen, setQaOpen] = useState(null); // null = open only when the data check flags something
   const [headerH, setHeaderH] = useState(0);
   const [pastData, setPastData] = useState(false);
@@ -560,7 +562,7 @@ export default function PaidMediaForecast() {
     <div className="text-gray-900">
       {/* == sticky context bar == */}
       {showBar && (
-        // Read-only summary: inputs live in Step 2 only. Edit jumps back there.
+        // Read-only summary: no inputs here. Edit jumps back to the top bar (horizon and channel).
         <div ref={barRef} role="region" aria-label="Forecast at a glance" className="fixed inset-x-0 z-40 border-b border-gray-200 bg-white/95 shadow-sm backdrop-blur-sm" style={{ top: headerH }}>
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-6 py-2 text-sm">
             <p className="min-w-0 truncate text-gray-700" data-testid="bar-readout">
@@ -573,14 +575,14 @@ export default function PaidMediaForecast() {
                 ? <>{fMoney(budgetInput)} planned spend → Expected: <span className="font-medium text-gray-900">{fInt(ens.ok ? ens.conv : NaN)} {convLower}</span> · {costLabel} {fMoney2(ens.ok ? ens.cpa : NaN)}</>
                 : <>Target {fInt(Number(target))} {metricDs ? dsLabel : convLower} → Expected budget: <span className="font-medium text-gray-900">{fMoney(solved?.base.ok ? solved.base.budget : NaN)}</span></>}
             </p>
-            <button type="button" onClick={() => { const el = step2Ref.current; if (!el) return; el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); el.querySelector('[aria-label="Channel"] button, button, input, select')?.focus({ preventScroll: true }); }} className={`shrink-0 rounded-md border border-gray-300 bg-white px-3 py-1 text-gray-700 hover:bg-gray-50 ${focusRing}`}>Edit</button>
+            <button type="button" onClick={() => { const el = dataCardRef.current; if (!el) return; el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); (el.querySelector('[aria-label="Channel"] button') || el.querySelector('button'))?.focus({ preventScroll: true }); }} className={`shrink-0 rounded-md border border-gray-300 bg-white px-3 py-1 text-gray-700 hover:bg-gray-50 ${focusRing}`}>Edit</button>
           </div>
         </div>
       )}
-      {/* == data == */}
-      <div ref={dataCardRef}>
+      {/* == data: full upload card before a file loads (or after Change file), then a compact top bar == */}
+      <div ref={dataCardRef} className="scroll-mt-24">
+      {(!rows || dataOpen) && (
       <Card className="mt-0">
-        <Eyebrow icon={Layers}>Step 1</Eyebrow>
         <h3 className="mb-2 text-lg font-semibold">Prepare your data</h3>
         <p className="text-xs text-gray-500">Required: {REQUIRED_COLS.join(', ')} (at least {MIN_DAYS} days of data).<br />Optional: {OPTIONAL_COLS.join(', ')} (one row per day per channel).</p>
         <p className="mt-1.5"><button type="button" onClick={downloadTemplate} className="text-sm text-blue-600 underline">Download template</button></p>
@@ -604,10 +606,16 @@ export default function PaidMediaForecast() {
         <p className="mt-2 text-sm text-gray-500">Want to see the tool in action before uploading your data? <button type="button" onClick={loadSample} className="text-blue-600 underline">Load the sample (Syncflow Paid Media Forecast)</button></p>
         <p className="mt-1 text-sm text-gray-500">Prefer a spreadsheet? <button type="button" onClick={exportSample} disabled={!!xlsxBusy} className="text-blue-600 underline disabled:text-gray-400">{xlsxBusy === 'sample' ? 'Preparing the sample workbook...' : 'Download the sample workbook (.xlsx)'}</button></p>
         {xlsxError && !rows && <p className="mt-1 text-sm text-red-700">{xlsxError}</p>}
-        {rows && (
-          <>
-            <p className="mt-3 text-xs text-gray-500">Loaded: {source}. Your file stays in your browser.</p>
-            {notes.map(n => <p key={n} className="mt-1 text-xs text-amber-800">{n}</p>)}
+        {rows && <p className="mt-3 text-xs text-gray-500">Loaded: {source}. Your file stays in your browser. <button type="button" onClick={() => setDataOpen(false)} className="text-blue-600 underline">Keep this file</button></p>}
+      </Card>
+      )}
+      {rows && !dataOpen && (
+      <Card className="mt-0">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <p className="text-gray-700"><span className="font-medium text-gray-900">Your data:</span> {source}. Your file stays in your browser.</p>
+          <button type="button" onClick={() => setDataOpen(true)} className="text-blue-600 underline">Change file</button>
+        </div>
+        {notes.map(n => <p key={n} className="mt-1 text-xs text-amber-800">{n}</p>)}
             {(() => {
               // One-line data check; the full table sits behind Details and opens by itself when something needs a look.
               const days = qa.map(r => r.days), lo = Math.min(...days), hi = Math.max(...days);
@@ -615,7 +623,7 @@ export default function PaidMediaForecast() {
               const open = qaOpen ?? flagged > 0;
               return (
                 <>
-                  <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm">
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm">
                     <span className={flagged ? 'text-amber-800' : 'text-gray-700'}>
                       <span className="font-medium">Data check:</span> {qa.length} {qa.length === 1 ? 'channel' : 'channels'} · {lo === hi ? `${fInt(lo)} days${qa.length > 1 ? ' each' : ''}` : `${fInt(lo)} to ${fInt(hi)} days`} · {flagged ? `${flagged} to review` : 'no gaps or flags'}
                     </span>
@@ -644,19 +652,16 @@ export default function PaidMediaForecast() {
                 </>
               );
             })()}
-          </>
-        )}
-      </Card>
-      </div>
-
-      {rows && (mix || !waiting) && (<>
-      {/* == scenario == */}
-      <div ref={step2Ref} className="scroll-mt-24">
-      <Card>
-        <Eyebrow icon={SlidersHorizontal}>Step 2</Eyebrow>
-        <h3 className="mb-4 text-lg font-semibold">Set up the forecast</h3>
-        <div className="mb-5">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-gray-100 pt-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">How far out?</span>
+            <div role="group" aria-label="Forecast horizon" className="flex flex-wrap gap-2">
+              {HORIZONS.map(h => (
+                <button key={h} type="button" onClick={() => setHorizon(h)} aria-pressed={h === horizon} className={`rounded-md border px-3 py-1 text-sm ${focusRing} ${h === horizon ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{h === 365 ? '1 year' : `${h} days`}</button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">Channel</span>
             <div role="group" aria-label="Channel" className="flex flex-wrap gap-2">
               {[...(canMix ? [[MIX, 'All Channels']] : []), ...listed.map(r => [r.channel, r.enough ? r.channel : `${r.channel} (new, ${r.days} days)`])].map(([v, l]) => {
@@ -665,7 +670,14 @@ export default function PaidMediaForecast() {
               })}
             </div>
           </div>
-          {!waiting && !mix && <p className="mt-2 text-sm text-gray-500">{series.length} days, pace {fMoney(pace)}/day (your 30-day avg. spend)</p>}
+        </div>
+        {(horizon === 365 || horizon === 180) && (
+              // History is the days of data for the selected channel: what the models run on.
+              // The "Based on N days ... 1-year projection" wording is for 1 year only; 180 days always gets the directional note.
+              <p role="note" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{horizon === 365 && (mix ? mixMinDays : series.length) < 365
+                ? `Based on ${fInt(mix ? mixMinDays : series.length)} days of data. Annual seasonality (like Q4 spikes) is not factored into this 1-year projection.`
+                : 'Directional estimate only. Forecasts beyond 90 days do not adjust for annual seasonality.'}</span></p>
+            )}
         {qa.some(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude') && (
           <p className="mt-2 text-sm text-gray-500">
             Left out: {qa.filter(r => isNew(r.channel) && choiceOf(r.channel) === 'exclude').map(r => r.channel).join(', ')}.{' '}
@@ -698,6 +710,17 @@ export default function PaidMediaForecast() {
             </div>
           );
         })()}
+      </Card>
+      )}
+      </div>
+
+      {rows && (mix || !waiting) && (<>
+      {/* == scenario == */}
+      <div ref={step2Ref} className="scroll-mt-24">
+      <Card>
+        <Eyebrow icon={SlidersHorizontal}>Scenario inputs</Eyebrow>
+        <div className="mb-5">
+          {!waiting && !mix && <p className="text-sm text-gray-500">{series.length} days, pace {fMoney(pace)}/day (your 30-day avg. spend)</p>}
         <BlendNote />
         </div>
         <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
@@ -750,21 +773,8 @@ export default function PaidMediaForecast() {
           </div>
           )}
           <div>
-            <p className="text-sm text-gray-700">Forecast horizon</p>
-            <div className="mt-1 flex flex-wrap gap-2">
-              {HORIZONS.map(h => (
-                <button key={h} type="button" onClick={() => setHorizon(h)} className={`rounded-md border px-3 py-1 text-sm ${h === horizon ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>{h === 365 ? '1 year' : `${h} days`}</button>
-              ))}
-            </div>
-            {(horizon === 365 || horizon === 180) && (
-              // History is the days of data for the selected channel: what the models run on.
-              // The "Based on N days ... 1-year projection" wording is for 1 year only; 180 days always gets the directional note.
-              <p role="note" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{horizon === 365 && (mix ? mixMinDays : series.length) < 365
-                ? `Based on ${fInt(mix ? mixMinDays : series.length)} days of data. Annual seasonality (like Q4 spikes) is not factored into this 1-year projection.`
-                : 'Directional estimate only. Forecasts beyond 90 days do not adjust for annual seasonality.'}</span></p>
-            )}
             {hasRevenue && (
-              <div className="mt-4">
+              <div>
                 <p className="text-sm text-gray-700">Value type</p>
                 <div className="mt-1 flex flex-wrap gap-2">
                   {[['pipeline', 'Pipeline ($)'], ['closed', 'Closed-won revenue ($)']].map(([k, l]) => (
@@ -821,9 +831,8 @@ export default function PaidMediaForecast() {
 
       </div>
 
-      {/* == Step 3: the forecast starts here == */}
+      {/* == the forecast starts here == */}
       <div className="mt-10 border-t border-gray-200 pt-6">
-        <Eyebrow icon={Target}>Step 3</Eyebrow>
         <h3 className="text-lg font-semibold">Your forecast</h3>
       </div>
 

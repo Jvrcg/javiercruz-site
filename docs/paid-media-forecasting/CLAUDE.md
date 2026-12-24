@@ -67,15 +67,17 @@ Read `docs/paid-media-forecasting/SPEC.md` first. It is the source of truth; thi
 
 ## Layer 2: Page flow and sticky summary bar (SPEC.md section 4)
 
-**Build** the three steps and the read-only bar exactly as specified.
+**Build** the page flow (upload card, compact top bar, Scenario inputs card, Your forecast) and the read-only bar exactly as specified.
 
 **Acceptance (manual or Playwright, report which)**
-- Headings in order: Prepare your data, Upload and submit, Set up the forecast, Your forecast. The channel pills are the first control in Step 2.
+- Before a file loads, the full upload card shows (Prepare your data, Upload and submit). After the sample loads it is replaced by the top bar: "Your data:" with `Change file`, the data check line, then the horizon pills and the channel pills. No "Step 1/2/3" labels anywhere.
+- `Change file` reopens the upload card; "Keep this file" closes it; loading a new file closes it by itself.
+- The horizon pills are only in the top bar (not in the Scenario inputs card). The 180-day and 1-year notes show under them.
 - After the sample loads, the data check is one line with `Details`. Details opens the full table; a file with a flagged channel opens it by itself.
 - In All Channels the planning mode toggle is not shown.
 - The first block under "Your forecast" is the All Channels table (All Channels) or the forecast summary (one channel, after any warnings).
-- The bar is hidden before data loads and appears after scrolling past Step 1. It contains no inputs or selects. Its readout matches the summary card (budget mode), the Expected budget (target mode) or the table's Expected total (All Channels).
-- `Edit` scrolls Step 2 into view and moves focus to the first channel pill.
+- The bar is hidden before data loads and appears after scrolling past the top bar. It contains no inputs or selects. Its readout matches the summary card (budget mode), the Expected budget (target mode) or the table's Expected total (All Channels).
+- `Edit` scrolls the top bar into view and moves focus to the first channel pill.
 - Mobile at 390px: `document.documentElement.scrollWidth <= innerWidth`, and Edit is visible.
 - All anchors still pass.
 

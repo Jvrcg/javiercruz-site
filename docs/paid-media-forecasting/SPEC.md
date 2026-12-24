@@ -159,14 +159,19 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
 
 ## 4. Layer 2: Page flow and sticky summary bar
 
-### 4.1 Three steps
-- **Step 1 (data card):** "Prepare your data", then "Upload and submit" in the same card. After a file loads, the data check is one line: "Data check: {n} channels · {days} days each (or {min} to {max} days) · no gaps or flags (or {k} to review)" `[COPY TO APPROVE]`, with a `Details` / `Hide details` button for the full table. The table starts open only when something needs a look.
-- **Step 2 "Set up the forecast"** `[COPY TO APPROVE: heading]`: starts with the channel pills (`All Channels` first, then each channel; a channel under 14 days shows "(new, N days)"), the pace line, the under-14-days choice box and the "Why each channel gets its own forecast" callout. Then the existing inputs. The planning mode toggle is hidden in All Channels (budget mode only).
-- **Step 3 "Your forecast"** `[COPY TO APPROVE: heading]`: starts with the All Channels table, or the warnings and forecast summary for one channel. Charts, projected numbers, recommendations, the organic traffic accordion, export and Advanced follow, in that order.
+### 4.1 Page flow (no step labels)
+- **Before a file loads: the full upload card.** "Prepare your data", then "Upload and submit" in the same card, with the template, drop zone and sample links.
+- **After a file loads: a compact top bar** replaces the upload card:
+  - Line 1: "Your data: {source}. Your file stays in your browser." and a `Change file` button. `Change file` reopens the full upload card, which adds a "Keep this file" `[COPY TO APPROVE]` button to close it again. Loading a new file closes it by itself.
+  - Line 2: the data check, one line: "Data check: {n} channels · {days} days each (or {min} to {max} days) · no gaps or flags (or {k} to review)" `[COPY TO APPROVE]`, with `Details` / `Hide details` for the full table. The table starts open only when something needs a look.
+  - Then "How far out?" with the horizon pills (14 days to 1 year, `aria-pressed`), and "Channel" with the channel pills (`All Channels` first, then each channel; a channel under 14 days shows "(new, N days)").
+  - The 180-day and 1-year notes, the "Left out" line and the under-14-days choice box sit in the top bar, under the pills.
+- **Scenario inputs card** (eyebrow "Scenario inputs"): the pace line, the "Why each channel gets its own forecast" callout, "Your conversions are", the planning mode toggle with spend or target, value type, then OPTIONAL (downstream stage and stress test) and the leadership tip. The planning mode toggle and the downstream stage are hidden in All Channels (budget mode only).
+- **"Your forecast"** `[COPY TO APPROVE: heading]`: starts with the All Channels table, or the warnings and forecast summary for one channel. Charts, projected numbers, recommendations, the organic traffic accordion, export and Advanced follow, in that order.
 
 ### 4.2 Sticky summary bar (read-only)
-- Appears once the Step 1 card scrolls out of view, pinned under the site header. Hidden when no data is loaded.
-- **No inputs.** One line, then an `Edit` button that scrolls to Step 2 and focuses the first channel pill:
+- Appears once the top bar scrolls out of view, pinned under the site header. Hidden when no data is loaded.
+- **No inputs.** One line, then an `Edit` button that scrolls to the top bar and focuses the first channel pill:
   - One channel, budget mode: "{channel} · {horizon} · {spend} planned spend → Expected: {conversions} {label} · {cost label} {value}"
   - Target mode: "{channel} · {horizon} · Target {n} {metric} → Expected budget: {value}"
   - All Channels: "All Channels · {horizon} · {total} planned spend → Expected: {conversions} {label}" (a sum only, no blended cost)
