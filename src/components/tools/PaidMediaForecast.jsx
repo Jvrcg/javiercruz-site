@@ -22,10 +22,10 @@ import { downloadForecastWorkbook } from './paidMediaForecastXlsx.js';
 // The only network requests are loading the public Syncflow sample file and the spreadsheet library from this site.
 
 const MODELS = [
-  { key: 'A', name: 'A. Diminishing returns curve', short: 'Power curve', color: '#2563eb' },
-  { key: 'B', name: 'B. Bottom-up funnel', short: 'Funnel', color: '#0d9488' },
-  { key: 'C', name: 'C. Seasonality + trend', short: 'Seasonal trend', color: '#d97706' },
-  { key: 'D', name: 'D. Trailing pace anchor', short: 'Pace anchor', color: '#7c3aed' },
+  { key: 'A', name: 'A. Diminishing returns curve', short: 'Power curve', color: '#2563eb', desc: 'Fits a curve to your daily spend and conversions to show how CPA rises as you scale.' },
+  { key: 'B', name: 'B. Bottom-up funnel', short: 'Funnel', color: '#0d9488', desc: 'Assumes trailing 30-day CPC and CVR hold steady at the new budget.' },
+  { key: 'C', name: 'C. Seasonality + trend', short: 'Seasonal trend', color: '#d97706', desc: 'Projects your conversion trend and day-of-week pattern, scaled to the new budget.' },
+  { key: 'D', name: 'D. Trailing pace anchor', short: 'Pace anchor', color: '#7c3aed', desc: 'Starts from your recent CPA and adds a penalty as the budget rises.' },
 ];
 const DEFAULT_MODELS = { A: { active: true }, B: { active: true }, C: { active: true }, D: { active: true } };
 // Settings each channel keeps for itself (SPEC 5.1). budget null = the channel's default, round(pace x horizon x 1.25).
@@ -768,6 +768,12 @@ export default function PaidMediaForecast() {
                     {dsActive && <option value="ds">{dsLabel}</option>}
                   </select>
                 </label>
+                {/* What the target asks of spend: the Expected solved budget against the current pace, same math as the budget-mode line. */}
+                {isNum(targetN) && targetN > 0 && (
+                  <p className="basis-full text-xs text-gray-500">{solved?.base.ok
+                    ? <>Expected budget: <span className="font-medium text-gray-900">{fMoney(solved.base.budget)}</span> · {fMoney(dailyTarget)}/day vs {fMoney(pace)}/day pace ({isNum(pace) && pace > 0 ? fSigned(Math.round((dailyTarget / pace - 1) * 100)) : 'n/a'})</>
+                    : <>Expected budget: n/a</>}</p>
+                )}
               </div>
             )}
           </div>
@@ -1262,7 +1268,7 @@ export default function PaidMediaForecast() {
 
       {/* == advanced: model methodology and expected model (closed by default) == */}
       {!mix && (
-      <Accordion title="Advanced: Model methodology">
+      <Accordion title={`Advanced: Model methodology (${MODELS.filter(m => settings[m.key].active).length} active)`}>
           <div>
 
             <label className="mb-4 block text-sm"><span className="mb-1 block font-semibold text-gray-900">Expected model</span>
@@ -1285,7 +1291,7 @@ export default function PaidMediaForecast() {
                     const r = m.result, st = settings[m.key];
                     return (
                       <tr key={m.key} className={`border-b border-gray-100 ${st.active ? '' : 'opacity-50'}`}>
-                        <td className="py-2 pr-3"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: m.color }} />{m.name}{(m.key === 'A' || m.key === 'C') && sigOf(m.key) && !sigOf(m.key).significant && r.ok && <span title="The data doesn't clear the standard 95% confidence level. See How reliable is this forecast? below." className="ml-2 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">Low confidence: {Math.floor(sigOf(m.key).confidence * 100)}% (95% standard)</span>}{!r.ok && <p className="text-xs text-red-700">{r.reason}</p>}</td>
+                        <td className="py-2 pr-3"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: m.color }} />{m.name}{(m.key === 'A' || m.key === 'C') && sigOf(m.key) && !sigOf(m.key).significant && r.ok && <span title="The data doesn't clear the standard 95% confidence level. See How reliable is this forecast? below." className="ml-2 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">Low confidence: {Math.floor(sigOf(m.key).confidence * 100)}% (95% standard)</span>}<p className="mt-0.5 pl-[18px] text-xs text-gray-500">{m.desc}</p>{!r.ok && <p className="text-xs text-red-700">{r.reason}</p>}</td>
                         <td className="py-2 pr-3 text-right">{fInt(r.totalConv)}</td>
                         {hasRevenue && <td className="py-2 pr-3 text-right">{fMoney(r.totalRev)}</td>}
                         <td className="py-2 pr-3 text-right">{r.ok ? fMoney2(budget / r.totalConv) : 'n/a'}</td>

@@ -56,6 +56,7 @@ Read `docs/paid-media-forecasting/SPEC.md` first. It is the source of truth; thi
 - **Model D ceiling:** on the sample, a target of 6,000 in 30 days with only Model D active returns `unreachable`, and the UI shows the unreachable line with `n/a`.
 - **Downstream target already covered** by in-flight SQLs (target <= 104.75 at 25%, lag 10) returns budget `0`.
 - **Invalid targets:** empty, 0 or negative targets return `invalid`. The UI shows no numbers and no errors.
+- **Pace line under the target inputs:** a target of 2,000 conversions shows "Expected budget: $65,334 · $2,178/day vs $1,253/day pace (+74%)". It shows "Expected budget: n/a" in the Model D ceiling case and nothing for an invalid target.
 - **Baseline unchanged:**
   - Budget mode is unchanged: all anchors pass.
   - Switching modes back and forth keeps the user's typed budget.
@@ -78,6 +79,7 @@ Read `docs/paid-media-forecasting/SPEC.md` first. It is the source of truth; thi
 - The first block under "Your forecast" is the All Channels table (All Channels) or the forecast summary (one channel, after any warnings).
 - The bar is hidden before data loads and appears after scrolling past the top bar. It contains no inputs or selects. Its readout matches the summary card (budget mode), the Expected budget (target mode) or the table's Expected total (All Channels).
 - `Edit` scrolls the top bar into view and moves focus to the first channel pill.
+- The Advanced accordion title reads "Advanced: Model methodology (4 active)" on load and drops to (3 active) when one model is unchecked. Each Model breakdown row shows its one-line description.
 - Mobile at 390px: `document.documentElement.scrollWidth <= innerWidth`, and Edit is visible.
 - All anchors still pass.
 

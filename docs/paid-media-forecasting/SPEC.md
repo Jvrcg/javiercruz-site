@@ -92,6 +92,7 @@ Default budget = `round(30-day pace × horizon × 1.25)` = **$46,986**. These va
   - The planned spend input is replaced by:
     - **Target:** a number input, empty by default.
     - **Target metric:** a select with the conversion label (e.g., "Conversions", or the custom label) and, when a downstream stage is set, the stage name.
+    - **Pace line** `[COPY TO APPROVE]`, one line under them: "Expected budget: {Expected budget} · {daily}/day vs {pace}/day pace ({+X%})". The daily figure is the Expected solved budget divided by the horizon; the percentage uses the same math as the budget-mode pace line. "Expected budget: n/a" when Expected is unreachable; nothing when the target is empty, 0 or negative.
   - The tool solves for the budget each scenario needs (3.3) and shows it in the summary card (3.4).
 - **Mode is UI state only** (`planMode: 'budget' | 'target'`, `target`, `targetMetric: 'conv' | 'ds'`). Switching back to budget mode keeps the last budget the user typed.
 
@@ -168,6 +169,11 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
   - The 180-day and 1-year notes, the "Left out" line and the under-14-days choice box sit in the top bar, under the pills.
 - **Scenario inputs card** (eyebrow "Scenario inputs"): the pace line, the "Why each channel gets its own forecast" callout, "Your conversions are", the planning mode toggle with spend or target, value type, then OPTIONAL (downstream stage and stress test) and the leadership tip. The planning mode toggle and the downstream stage are hidden in All Channels (budget mode only).
 - **"Your forecast"** `[COPY TO APPROVE: heading]`: starts with the All Channels table, or the warnings and forecast summary for one channel. Charts, projected numbers, recommendations, the organic traffic accordion, export and Advanced follow, in that order.
+- **Advanced: Model methodology** stays collapsed on load. Its title shows the live count of active models: "Advanced: Model methodology ({n} active)". Each row of the Model breakdown table has a one-line description under the model name:
+  - A: "Fits a curve to your daily spend and conversions to show how CPA rises as you scale."
+  - B: "Assumes trailing 30-day CPC and CVR hold steady at the new budget."
+  - C: "Projects your conversion trend and day-of-week pattern, scaled to the new budget."
+  - D: "Starts from your recent CPA and adds a penalty as the budget rises."
 
 ### 4.2 Sticky summary bar (read-only)
 - Appears once the top bar scrolls out of view, pinned under the site header. Hidden when no data is loaded.
