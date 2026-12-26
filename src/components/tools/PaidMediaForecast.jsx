@@ -6,6 +6,7 @@ import {
 import {
   Upload, Target, Lightbulb, AlertTriangle, Clock, Copy, Check, Table2, Layers, SlidersHorizontal,
 } from 'lucide-react';
+import HowItWorksGuide from './HowItWorksGuide.jsx';
 import {
   parseCsv, qaReport, MIN_DAYS, channelsOf, dailySeries, futureDates,
   weeklyView, periodTable, trailing, trailingDailyAvg, downstreamSchedule, channelBasics, forecastContext, runForecast, solveScenarioBudgets, solveContext, SCENARIO_KEYS, BASE_OPTIONS, isNum, HORIZONS, REQUIRED_COLS, OPTIONAL_COLS,
@@ -579,6 +580,8 @@ export default function PaidMediaForecast() {
           </div>
         </div>
       )}
+      <HowItWorksGuide />
+
       {/* == data: full upload card before a file loads (or after Change file), then a compact top bar == */}
       <div ref={dataCardRef} className="scroll-mt-24">
       {(!rows || dataOpen) && (

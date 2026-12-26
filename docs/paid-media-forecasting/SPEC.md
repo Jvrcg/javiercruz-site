@@ -161,6 +161,11 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
 ## 4. Layer 2: Page flow and sticky summary bar
 
 ### 4.1 Page flow (no step labels)
+- **How it works guide** (`HowItWorksGuide.jsx`), first on the page above the upload card or top bar. Open on every visit. Header: "Paid Media Forecasting Tool" and "Model budget scenarios, conversions, and unit economics from your historical ad data". Three steps, side by side on desktop and stacked on a phone:
+  1. "Add your data": "Drop in a CSV of daily spend and conversions. The more the better."
+  2. "Set your plan": "Pick a horizon and channel, then a budget or goal. Avoid overcomplicating it!"
+  3. "Read the forecast": "See conservative, expected and stretch, then export the model."
+  A bordered "Hide guide" button collapses the steps (no animation under reduced motion); a "How it works" button reopens them. Both carry `aria-expanded`, and the collapsed steps are `inert`.
 - **Before a file loads: the full upload card.** "Prepare your data", then "Upload and submit" in the same card, with the template, drop zone and sample links.
 - **After a file loads: a compact top bar** replaces the upload card:
   - Line 1: "Your data: {source}. Your file stays in your browser." and a `Change file` button. `Change file` reopens the full upload card, which adds a "Keep this file" `[COPY TO APPROVE]` button to close it again. Loading a new file closes it by itself.

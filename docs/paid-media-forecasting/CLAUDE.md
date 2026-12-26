@@ -79,6 +79,7 @@ Read `docs/paid-media-forecasting/SPEC.md` first. It is the source of truth; thi
 - The first block under "Your forecast" is the All Channels table (All Channels) or the forecast summary (one channel, after any warnings).
 - The bar is hidden before data loads and appears after scrolling past the top bar. It contains no inputs or selects. Its readout matches the summary card (budget mode), the Expected budget (target mode) or the table's Expected total (All Channels).
 - `Edit` scrolls the top bar into view and moves focus to the first channel pill.
+- The How it works guide shows above the upload card on load with its three steps. "Hide guide" collapses it to the header and a "How it works" button (`aria-expanded="false"`); that button reopens it. Collapsed steps can't be reached with Tab.
 - The Advanced accordion title reads "Advanced: Model methodology (4 active)" on load and drops to (3 active) when one model is unchecked. Each Model breakdown row shows its one-line description.
 - Mobile at 390px: `document.documentElement.scrollWidth <= innerWidth`, and Edit is visible.
 - All anchors still pass.
