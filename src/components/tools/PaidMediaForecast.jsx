@@ -402,7 +402,7 @@ export default function PaidMediaForecast() {
     if (!p.columns.impressions) setCostLever('cpc');
     setNewChoice({});
     setChannelState({});
-    setMixOn(false);
+    setMixOn(true); // opens on All Channels; a one-channel file falls back to that channel (mix needs 2+)
     setChannel((usable[0] || report[0]).channel);
   }
 

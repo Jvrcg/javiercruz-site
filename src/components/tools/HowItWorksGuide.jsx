@@ -10,8 +10,8 @@ const STEPS = [
 ];
 
 export default function HowItWorksGuide({
-  name = 'Paid Media Forecasting Tool',
-  tagline = 'Model budget scenarios, conversions, and unit economics from your historical ad data',
+  name = 'From CSV to forecast in 3 steps',
+  tagline = '', // optional second line; empty means none (the page header already carries the tagline)
   steps = STEPS,
 }) {
   const [open, setOpen] = useState(true);
@@ -23,7 +23,7 @@ export default function HowItWorksGuide({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-base font-semibold text-gray-900">{name}</p>
-          <p className="mt-0.5 text-sm text-gray-600">{tagline}</p>
+          {tagline && <p className="mt-0.5 text-sm text-gray-600">{tagline}</p>}
         </div>
         {open ? (
           <button type="button" onClick={() => setOpen(false)} aria-expanded="true" aria-controls={panelId}

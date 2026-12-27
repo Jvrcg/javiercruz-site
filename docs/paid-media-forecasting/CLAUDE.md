@@ -74,12 +74,13 @@ Read `docs/paid-media-forecasting/SPEC.md` first. It is the source of truth; thi
 - Before a file loads, the full upload card shows (Prepare your data, Upload and submit). After the sample loads it is replaced by the top bar: "Your data:" with `Change file`, the data check line, then the horizon pills and the channel pills. No "Step 1/2/3" labels anywhere.
 - `Change file` reopens the upload card; "Keep this file" closes it; loading a new file closes it by itself.
 - The horizon pills are only in the top bar (not in the Scenario inputs card). The 180-day and 1-year notes show under them.
+- After the sample loads, the All Channels pill is selected and the All Channels table shows first under "Your forecast". Clicking LinkedIn shows the one-channel forecast (anchors unchanged).
 - After the sample loads, the data check is one line with `Details`. Details opens the full table; a file with a flagged channel opens it by itself.
 - In All Channels the planning mode toggle is not shown.
 - The first block under "Your forecast" is the All Channels table (All Channels) or the forecast summary (one channel, after any warnings).
 - The bar is hidden before data loads and appears after scrolling past the top bar. It contains no inputs or selects. Its readout matches the summary card (budget mode), the Expected budget (target mode) or the table's Expected total (All Channels).
 - `Edit` scrolls the top bar into view and moves focus to the first channel pill.
-- The How it works guide shows above the upload card on load with its three steps. "Hide guide" collapses it to the header and a "How it works" button (`aria-expanded="false"`); that button reopens it. Collapsed steps can't be reached with Tab.
+- The How it works guide shows above the upload card on load with its three steps. Its headline reads "From CSV to forecast in 3 steps" with no tagline line. "Hide guide" collapses it to the headline and a "How it works" button (`aria-expanded="false"`); that button reopens it. Collapsed steps can't be reached with Tab.
 - The Advanced accordion title reads "Advanced: Model methodology (4 active)" on load and drops to (3 active) when one model is unchecked. Each Model breakdown row shows its one-line description.
 - Mobile at 390px: `document.documentElement.scrollWidth <= innerWidth`, and Edit is visible.
 - All anchors still pass.

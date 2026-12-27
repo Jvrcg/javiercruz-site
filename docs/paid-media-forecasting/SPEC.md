@@ -161,7 +161,7 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
 ## 4. Layer 2: Page flow and sticky summary bar
 
 ### 4.1 Page flow (no step labels)
-- **How it works guide** (`HowItWorksGuide.jsx`), first on the page above the upload card or top bar. Open on every visit. Header: "Paid Media Forecasting Tool" and "Model budget scenarios, conversions, and unit economics from your historical ad data". Three steps, side by side on desktop and stacked on a phone:
+- **How it works guide** (`HowItWorksGuide.jsx`), first on the page above the upload card or top bar. Open on every visit. Headline: "From CSV to forecast in 3 steps" (no second line; the page header above already has the tool name and tagline). Three steps, side by side on desktop and stacked on a phone:
   1. "Add your data": "Drop in a CSV of daily spend and conversions. The more the better."
   2. "Set your plan": "Pick a horizon and channel, then a budget or goal. Avoid overcomplicating it!"
   3. "Read the forecast": "See conservative, expected and stretch, then export the model."
@@ -201,6 +201,7 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
 
 ### 5.2 Entry and scope
 - **Entry:** an `All Channels` pill in the sticky bar, plus an option at the top of the main channel selector. It only appears when the CSV has 2 or more channels.
+- **Starting view:** a file with 2 or more channels opens on All Channels. The first usable channel is still selected behind it, so clicking a channel pill drills into that channel. A one-channel file opens on that channel.
 - **Scope:** All Channels is budget mode only. When it is selected, the planning mode toggle shows only `Plan from budget`.
 - **Channels with under 14 days** follow the existing per-channel choice:
   - `partial`: Models A and B only.
