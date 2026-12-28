@@ -497,7 +497,7 @@ export function buildForecastWorkbook(ExcelJS, p) {
   const ASSUME = {
     A: ['Spend curve:', `="the relationship between daily spend and "&${lowConv}&" in your history still holds at the new budget, with each extra dollar buying a little less."`],
     B: ['Funnel:', 'your last 30 days of cost per click and conversion rate stay the same, and volume grows in a straight line with budget.'],
-    C: ['Seasonality + trend:', 'your weekday pattern and recent trend continue, scaled to the budget.'],
+    C: ['Seasonality + trend:', 'your weekday pattern and overall trend continue, scaled to the budget.'],
     D: ['Pace:', `="your recent cost per conversion holds, but gets "&${pctOf('pen')}&" worse for every "&${pctOf('step')}&" budget increase. That penalty is a judgment call, and you can change it."`],
   };
   let mr = 4;

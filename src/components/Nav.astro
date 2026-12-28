@@ -12,48 +12,47 @@ const currentPath = Astro.url.pathname;
 
 <header class="border-b border-gray-100 bg-white/95 backdrop-blur-sm sticky top-0 z-50">
   <nav
-    class="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between"
+    class="max-w-4xl mx-auto px-6 py-3 md:py-4 flex flex-wrap md:flex-nowrap items-center justify-between gap-x-6 gap-y-2"
     aria-label="Primary navigation"
   >
     <a
       href="/"
-      class="text-gray-900 font-semibold tracking-tight hover:text-blue-600"
+      class="shrink-0 text-gray-900 font-semibold tracking-tight hover:text-blue-600"
       aria-label="Javier Cruz Galera, Home"
     >
       Javier Cruz Galera
     </a>
 
-    <div class="flex items-center gap-6 min-w-0 flex-1 justify-end">
-      <ul class="flex items-center gap-6 list-none m-0 p-0 overflow-x-auto min-w-0" role="list">
-        {navLinks.map(({ href, label }) => {
-          const isActive =
-            href === '/'
-              ? currentPath === '/'
-              : currentPath.startsWith(href);
-          return (
-            <li>
-              <a
-                href={href}
-                class={`text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'text-blue-600'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-                aria-current={isActive ? 'page' : undefined}
-              >
-                {label}
-              </a>
-            </li>
-          );
-        })}
-      </ul>
+    <!-- Phones: logo and Get in touch on the first row, links in a full-width row below. 768px and up: one row, as before. -->
+    <ul class="order-last basis-full md:order-none md:basis-auto md:flex-1 md:justify-end flex items-center gap-3 md:gap-6 list-none m-0 p-0 overflow-x-auto min-w-0" role="list">
+      {navLinks.map(({ href, label }) => {
+        const isActive =
+          href === '/'
+            ? currentPath === '/'
+            : currentPath.startsWith(href);
+        return (
+          <li>
+            <a
+              href={href}
+              class={`whitespace-nowrap text-sm font-medium transition-colors ${
+                isActive
+                  ? 'text-blue-600'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+              aria-current={isActive ? 'page' : undefined}
+            >
+              {label}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
 
-      <a
-        href="/contact"
-        class="flex-shrink-0 inline-flex items-center justify-center min-h-11 px-4 py-2 border border-gray-900 rounded-md text-sm font-medium text-gray-900 hover:bg-gray-900 hover:text-white transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900"
-      >
-        Get in touch
-      </a>
-    </div>
+    <a
+      href="/contact"
+      class="flex-shrink-0 inline-flex items-center justify-center min-h-11 px-4 py-2 border border-gray-900 rounded-md text-sm font-medium text-gray-900 hover:bg-gray-900 hover:text-white transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900"
+    >
+      Get in touch
+    </a>
   </nav>
 </header>

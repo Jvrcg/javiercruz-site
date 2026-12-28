@@ -555,7 +555,7 @@ export default function PaidMediaForecast() {
   const sliderMax = isNum(pace) && pace > 0 ? Math.round(pace * horizon * 3) : Math.max(1000, budget * 2);
   const warnings = [];
   const solvedMaxDaily = solved ? Math.max(...SCENARIO_KEYS.map(k => (solved[k].ok ? solved[k].budget / horizon : 0))) : 0;
-  if (fit.ok && fit.maxSpend < Math.max(dailyTarget, solvedMaxDaily)) warnings.push('Heads up: This daily spend exceeds your historical range, so projections rely on curve extrapolation.');
+  if (fit.ok && (fit.maxSpend < Math.max(dailyTarget, solvedMaxDaily) || (dailyTarget > 0 && dailyTarget < fit.minSpend))) warnings.push('Heads up: This daily spend is outside your historical range, so projections rely on curve extrapolation.');
   if (fit.ok && !(fit.b > 0 && fit.b < 1)) warnings.push(`Fitted exponent b = ${fit.b.toFixed(3)} is outside 0 to 1, so this data does not show diminishing returns.`);
   if (rows && series.length < 30) warnings.push(`Only ${series.length} days of history. Trailing 30-day averages use what is there.`);
 
@@ -859,7 +859,7 @@ export default function PaidMediaForecast() {
         const frozen = 'sticky left-0 z-10 min-w-[230px] bg-white shadow-[inset_-1px_0_0_#e5e7eb,6px_0_8px_-6px_rgba(0,0,0,0.12)]';
         const num = 'px-3 py-2 text-right tabular-nums';
         return (
-          // Wider than the page column on large screens, so all 7 columns fit without sideways scrolling.
+          // Same width as every other card (the page column is 1120px), so all 7 columns fit without sideways scrolling.
           <Card>
             <style>{SLIM_RANGE_CSS}</style>
             <Eyebrow icon={Layers}>All Channels</Eyebrow>
@@ -1109,7 +1109,7 @@ export default function PaidMediaForecast() {
           <ul className="mt-1 list-disc space-y-1 pl-5">
             <li><b>Spend curve:</b> the relationship between daily spend and {convLower} in your history still holds at the new budget, with each extra dollar buying a little less.</li>
             <li><b>Funnel:</b> your last 30 days of cost per click and conversion rate stay the same, and volume grows in a straight line with budget.</li>
-            <li><b>Seasonality + trend:</b> your weekday pattern and recent trend continue, scaled to the budget.</li>
+            <li><b>Seasonality + trend:</b> your weekday pattern and overall trend continue, scaled to the budget.</li>
             <li><b>Pace:</b> your recent cost per conversion holds, but gets {penalty}% worse for every {step}% budget increase. That penalty is a judgment call, and you can change it.</li>
           </ul>
           <p className="mt-3">All four use the same base: the budget spread evenly by day, the selected channel's history only, no yearly seasonality, and dollar value from your last 30 days' average value per conversion. If you use the stress test, the cost per click and conversion rate changes apply to all four.</p>

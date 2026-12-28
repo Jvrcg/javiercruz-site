@@ -8,7 +8,7 @@ This spec covers only what is still to be built. Everything listed under "Alread
 
 - **Push to `claude/paid-media-forecasting` only.** Never open a pull request, never merge, never commit to `main`.
 - **No em dashes** (U+2014) anywhere: code, copy, comments, workbook cells. Where a metric does not apply, show `n/a`.
-- **Never change existing copy.** Any new copy marked `[COPY TO APPROVE]` below is a draft: build it exactly as written and list it in the layer report so Javier can approve or replace it.
+- **Never change existing copy.** All copy in this spec was approved by Javier on 2026-12-28. Any new copy added later is marked `[COPY TO APPROVE]` until he approves it: build it exactly as written and list it in the layer report so he can approve or replace it.
 - **No invented numbers.** No benchmark defaults, no preset rates. Judgment-call thresholds are labeled as judgment calls in the UI or in a code comment.
 - **Strict channel isolation.** Each channel's forecast uses only that channel's history. Channels are never blended into one curve. The All Channels table (Layer 3) only adds up finished per-channel results.
 - **The math is client-side.** Nothing about the uploaded data leaves the browser.
@@ -48,7 +48,7 @@ Visual reference: Javier's mockup canvas "Paid Media Forecasting Tool: Layers 1 
   - Inputs: stage name, rate and "Avg. lag (days)". All are empty by default, with no presets.
   - Days `d <= lag` use actual conversions on `last + d - lag` × rate. Days after that use the scenario's daily series shifted by `lag`.
   - Outputs per scenario: `InPeriod`, `Generated`, `After` and `InFlight`.
-- **Guardrail:** `fit.maxSpend < dailyTarget` (1.0x the historical max) shows: "Heads up: This daily spend exceeds your historical range, so projections rely on curve extrapolation."
+- **Guardrail:** daily spend outside the historical range, either above the highest day (`fit.maxSpend < dailyTarget`, or any solved scenario's daily budget in target mode) or below the lowest day (`dailyTarget < fit.minSpend`), shows: "Heads up: This daily spend is outside your historical range, so projections rely on curve extrapolation."
 - **Plain-English scatterplot banner:**
   - Values are rounded to 2 decimals before comparing.
   - R² bands: >= 0.65 strong, >= 0.35 moderate, else noisy.
@@ -92,7 +92,7 @@ Default budget = `round(30-day pace × horizon × 1.25)` = **$46,986**. These va
   - The planned spend input is replaced by:
     - **Target:** a number input, empty by default.
     - **Target metric:** a select with the conversion label (e.g., "Conversions", or the custom label) and, when a downstream stage is set, the stage name.
-    - **Pace line** `[COPY TO APPROVE]`, one line under them: "Expected budget: {Expected budget} · {daily}/day vs {pace}/day pace ({+X%})". The daily figure is the Expected solved budget divided by the horizon; the percentage uses the same math as the budget-mode pace line. "Expected budget: n/a" when Expected is unreachable; nothing when the target is empty, 0 or negative.
+    - **Pace line**, one line under them: "Expected budget: {Expected budget} · {daily}/day vs {pace}/day pace ({+X%})". The daily figure is the Expected solved budget divided by the horizon; the percentage uses the same math as the budget-mode pace line. "Expected budget: n/a" when Expected is unreachable; nothing when the target is empty, 0 or negative.
   - The tool solves for the budget each scenario needs (3.3) and shows it in the summary card (3.4).
 - **Mode is UI state only** (`planMode: 'budget' | 'target'`, `target`, `targetMetric: 'conv' | 'ds'`). Switching back to budget mode keeps the last budget the user typed.
 
@@ -147,16 +147,16 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
   - the value row (pipeline or closed-won) and its ratio row, at that budget, when revenue exists
   - Each value is computed by running the forward path at that scenario's solved budget.
 - **Badges:** keep the "vs. pace" badges, comparing each solved budget with the 30-day pace × horizon.
-- **Takeaway sentence** (replaces the "Forecast:" sentence in target mode) `[COPY TO APPROVE]`:
+- **Takeaway sentence** (replaces the "Forecast:" sentence in target mode):
   "**Forecast:** To reach {target} {metric label} in {horizon label}, plan for about {Expected budget} (expected), with a range of {Stretch budget} to {Conservative budget}."
-- **Copy button** next to the sentence `[COPY TO APPROVE: button label "Copy"]`. It copies the sentence as plain text without the bold.
+- **Copy button** next to the sentence, labeled "Copy". It copies the sentence as plain text without the bold.
 - **Downstream lag > 0:** keep the existing line, "Another X {stage} from this spend will land after {date} (expected case)."
-- **Unreachable scenario line** `[COPY TO APPROVE]`: "{Scenario}: n/a. Your current history doesn't show this target as reachable at any budget."
+- **Unreachable scenario line**: "{Scenario}: n/a. Your current history doesn't show this target as reachable at any budget."
 - **Guardrail:** if a solved daily spend exceeds the historical max, show the existing guardrail message unchanged.
 
 ### 3.5 Export in target mode
 - The workbook stays budget-driven. Export uses the **Expected solved budget** as `Total planned spend`.
-- If Expected is `n/a`, disable the "current forecast" download and show `[COPY TO APPROVE]` "Set a reachable target to download this forecast."
+- If Expected is `n/a`, disable the "current forecast" download and show "Set a reachable target to download this forecast."
 
 ## 4. Layer 2: Page flow and sticky summary bar
 
@@ -168,12 +168,12 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
   A bordered "Hide guide" button collapses the steps (no animation under reduced motion); a "How it works" button reopens them. Both carry `aria-expanded`, and the collapsed steps are `inert`.
 - **Before a file loads: the full upload card.** "Prepare your data", then "Upload and submit" in the same card, with the template, drop zone and sample links.
 - **After a file loads: a compact top bar** replaces the upload card:
-  - Line 1: "Your data: {source}. Your file stays in your browser." and a `Change file` button. `Change file` reopens the full upload card, which adds a "Keep this file" `[COPY TO APPROVE]` button to close it again. Loading a new file closes it by itself.
-  - Line 2: the data check, one line: "Data check: {n} channels · {days} days each (or {min} to {max} days) · no gaps or flags (or {k} to review)" `[COPY TO APPROVE]`, with `Details` / `Hide details` for the full table. The table starts open only when something needs a look.
+  - Line 1: "Your data: {source}. Your file stays in your browser." and a `Change file` button. `Change file` reopens the full upload card, which adds a "Keep this file" button to close it again. Loading a new file closes it by itself.
+  - Line 2: the data check, one line: "Data check: {n} channels · {days} days each (or {min} to {max} days) · no gaps or flags (or {k} to review)", with `Details` / `Hide details` for the full table. The table starts open only when something needs a look.
   - Then "How far out?" with the horizon pills (14 days to 1 year, `aria-pressed`), and "Channel" with the channel pills (`All Channels` first, then each channel; a channel under 14 days shows "(new, N days)").
   - The 180-day and 1-year notes, the "Left out" line and the under-14-days choice box sit in the top bar, under the pills.
 - **Scenario inputs card** (eyebrow "Scenario inputs"): the pace line, the "Why each channel gets its own forecast" callout, "Your conversions are", the planning mode toggle with spend or target, value type, then OPTIONAL (downstream stage and stress test) and the leadership tip. The planning mode toggle and the downstream stage are hidden in All Channels (budget mode only).
-- **"Your forecast"** `[COPY TO APPROVE: heading]`: starts with the All Channels table, or the warnings and forecast summary for one channel. Charts, projected numbers, recommendations, the organic traffic accordion, export and Advanced follow, in that order.
+- **"Your forecast"** heading: starts with the All Channels table, or the warnings and forecast summary for one channel. Charts, projected numbers, recommendations, the organic traffic accordion, export and Advanced follow, in that order.
 - **Advanced: Model methodology** stays collapsed on load. Its title shows the live count of active models: "Advanced: Model methodology ({n} active)". Each row of the Model breakdown table has a one-line description under the model name:
   - A: "Fits a curve to your daily spend and conversions to show how CPA rises as you scale."
   - B: "Assumes trailing 30-day CPC and CVR hold steady at the new budget."
@@ -205,7 +205,7 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
 - **Scope:** All Channels is budget mode only. When it is selected, the planning mode toggle shows only `Plan from budget`.
 - **Channels with under 14 days** follow the existing per-channel choice:
   - `partial`: Models A and B only.
-  - `exclude` or `wait`: a muted row reading "Not included" `[COPY TO APPROVE]`, left out of totals.
+  - `exclude` or `wait`: a muted row reading "Not included", left out of totals.
 
 ### 5.3 Toolbar (one slim row above the table)
 - **One row on desktop:** at 1024px and wider, everything stays on a single row (no wrapping). Below 1024px it may wrap.
@@ -250,7 +250,7 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
     - Whole-name match only (the entire normalized name): `x`, `x twitter`, `x t co`, `t co`. Never match `x` inside a longer name.
     - Keep the list in one exported constant in `paidMediaForecastMath.js`, with a comment saying it is Javier's starting list and only sets defaults.
   - **The asterisk is the switch.** A marked channel shows an amber asterisk button right after its name (`aria-pressed="true"`). Clicking it unmarks the channel. An unmarked channel has the same button, faded out until the row is hovered or the button has keyboard focus (`aria-pressed="false"`). Clicking it marks the channel.
-    - The button's `aria-label` and `title`, when marked: "Marked as a brand channel. Select to change." When unmarked: "Not marked as a brand channel. Select to change." `[COPY TO APPROVE]`
+    - The button's `aria-label` and `title`, when marked: "Marked as a brand channel. Select to change." When unmarked: "Not marked as a brand channel. Select to change."
     - The user's choice is saved in `channelState[channel].brand` and beats the default from then on.
   - **No effect on numbers.** Marking a channel never changes any calculation, total or visibility.
   - **Footnote, shown only while at least one included channel is marked** (approved copy): "\* Brand channels or efforts should not be measured against acquisition channels. In growth stages, brand spend can't be tied to acquisition results through attribution; measure it with holdouts and incrementality tests."
@@ -281,7 +281,7 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
 - **Target mode export:** Total planned spend = the Expected solved budget (3.5). No other workbook change.
 - **180 days:** confirm the breakdowns, the monthly roll-up and the downstream columns at 180.
 - **Parity:** every value the workbook shows must equal the engine within a relative 1e-6 after a full recalculation (LibreOffice or Excel), with zero formula errors. This covers the blank template (all summary values blank) and pasted, shuffled data.
-- **All Channels export:** not in scope. In the All Channels view the export section shows `[COPY TO APPROVE]` "Pick a channel to download its forecast workbook."
+- **All Channels export:** not in scope. In the All Channels view the export section shows "Pick a channel to download its forecast workbook."
 
 ## 7. Copy
 

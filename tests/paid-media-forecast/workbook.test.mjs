@@ -59,7 +59,7 @@ test('Models tab: one block per model, description word for word from the summar
   const bullets = {
     'Spend curve:': 'the relationship between daily spend and {convLower} in your history still holds at the new budget, with each extra dollar buying a little less.',
     'Funnel:': 'your last 30 days of cost per click and conversion rate stay the same, and volume grows in a straight line with budget.',
-    'Seasonality + trend:': 'your weekday pattern and recent trend continue, scaled to the budget.',
+    'Seasonality + trend:': 'your weekday pattern and overall trend continue, scaled to the budget.',
     'Pace:': 'your recent cost per conversion holds, but gets {penalty}% worse for every {step}% budget increase. That penalty is a judgment call, and you can change it.',
   };
   for (const [label, text] of Object.entries(bullets)) assert.ok(jsx.includes(`<li><b>${label}</b> ${text}</li>`), `accordion has: ${label}`);
