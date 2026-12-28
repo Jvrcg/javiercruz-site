@@ -170,11 +170,20 @@ function SliderRow({ label, value, min, max, step, onChange, display, extra }) {
   );
 }
 
+// Small grey sources line at the end of an explanation (same format as the A/B test and Noise vs Signal tools).
+function Sources({ children }) {
+  return <p style={{ fontSize: 12, color: '#9b9a97', marginTop: 12 }}>Sources: {children}</p>;
+}
+function L({ href, children }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB' }}>{children}</a>;
+}
+
 function BlendNote() {
   return (
     <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Why each channel gets its own forecast</p>
       <p className="mt-2 text-sm text-gray-800">Channels should be evaluated separately, not blended. You wouldn't lump Content Syndication in with Google Search, and the same logic applies here. Think of your mix like an orchestra: each instrument plays its own role, and they build on each other instead of competing for the same solo.</p>
+      <Sources><L href="https://developers.google.com/meridian/docs/basics/roi-mroi-response-curves">Google Meridian: Incremental Outcome, ROI, mROI &amp; Response Curves</L></Sources>
     </div>
   );
 }
@@ -961,12 +970,14 @@ export default function PaidMediaForecast() {
               </table>
             </div>
             {anyBrand && <p className="mt-3 text-xs text-gray-600">* Brand channels or efforts should not be measured against acquisition channels. In growth stages, brand spend can't be tied to acquisition results through attribution; measure it with holdouts and incrementality tests.</p>}
+            {anyBrand && <Sources><L href="https://support.google.com/google-ads/answer/12003020?hl=en">Google Ads Help: About Conversion Lift</L>, <L href="https://ipa.co.uk/knowledge/documents/the-long-and-the-short-of-it-presentation">IPA: Presentation: The long and short of it</L></Sources>}
             <Accordion title="Why the totals don't show a blended CPA or pipeline-to-spend">
               <ul style={{ margin: 0, paddingLeft: 20, listStyleType: 'disc' }}>
                 <li style={{ marginBottom: 6 }}><b>Additive totals only:</b> The total row sums spend, conversions, and pipeline, while keeping CPA and pipeline-to-spend isolated per channel.</li>
                 <li style={{ marginBottom: 6 }}><b>No blended averages:</b> Averaging efficiency across channels lets a low-cost channel mask an underperforming one, hiding where to shift the budget.</li>
                 <li><b>Brand isn't direct response:</b> Brand spend builds demand over a longer window and rarely gets last click credit. Evaluate it with holdout or incrementality tests rather than acquisition CPA.</li>
               </ul>
+              <Sources><L href="https://business.google.com/en-all/think/measurement/marketing-saturation-curve-growth-strategy/">Think with Google: Capture demand, don't cap it: Why every CMO needs a saturation curve</L></Sources>
             </Accordion>
           </Card>
         );
@@ -1113,6 +1124,7 @@ export default function PaidMediaForecast() {
             <li><b>Pace:</b> your recent cost per conversion holds, but gets {penalty}% worse for every {step}% budget increase. That penalty is a judgment call, and you can change it.</li>
           </ul>
           <p className="mt-3">All four use the same base: the budget spread evenly by day, the selected channel's history only, no yearly seasonality, and dollar value from your last 30 days' average value per conversion. If you use the stress test, the cost per click and conversion rate changes apply to all four.</p>
+          <Sources><L href="https://marketing.wharton.upenn.edu/wp-content/uploads/2020/07/96-JSA-Combining-Forecasts.pdf">J. Scott Armstrong (Wharton): Combining Forecasts</L></Sources>
         </Accordion>
       )}
 
@@ -1173,6 +1185,7 @@ export default function PaidMediaForecast() {
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
+            <Sources><L href="https://developers.google.com/meridian/docs/advanced-modeling/media-saturation-lagging">Google Meridian: Media saturation and lagging</L>, <L href="https://openstax.org/books/introductory-business-statistics-2e/pages/13-5-interpretation-of-regression-coefficients-elasticity-and-logarithmic-transformation">OpenStax: Interpretation of Regression Coefficients: Elasticity and Logarithmic Transformation</L></Sources>
           </>
         )}
       </Card>
@@ -1254,6 +1267,7 @@ export default function PaidMediaForecast() {
           <li style={{ marginBottom: 6 }}><b>You're planning around major seasonal peaks:</b> Use last year's month-over-month organic traffic changes (like Q4 holidays or back-to-school spikes) to sanity-check whether your projected volume is too conservative or aggressive. And yes, even B2B experiences seasonality!</li>
           <li><b>Your paid conversions track closely with search intent:</b> This works best for high-intent Search campaigns and is less reliable for top-of-funnel Paid Social (content downloads, etc.) where creative fatigue and auction bids drive performance.</li>
         </ul>
+        <Sources><L href="https://developers.google.com/search/docs/monitor-debug/trends-start">Google Search Central: Get started with Google Trends</L>, <L href="https://business.google.com/uk/resources/articles/how-search-data-improves-marketing-performance/">Google Ads: Understanding demand: How search data can improve your marketing performance</L></Sources>
       </Accordion>
 
       {/* == live .xlsx export (closed by default) == */}
@@ -1387,6 +1401,7 @@ export default function PaidMediaForecast() {
               </div>
             </div>
           </div>
+          <Sources><L href="https://openstax.org/books/introductory-business-statistics-2e/pages/13-5-interpretation-of-regression-coefficients-elasticity-and-logarithmic-transformation">OpenStax: Interpretation of Regression Coefficients: Elasticity and Logarithmic Transformation</L>, <L href="https://support.google.com/google-ads/answer/2684489?hl=en">Google Ads Help: Conversion rate: Definition</L>, <L href="https://otexts.com/fpp3/forecasting-decomposition.html">Hyndman &amp; Athanasopoulos: Forecasting: Principles and Practice (3rd ed), 5.7 Forecasting with decomposition</L>, <L href="https://support.google.com/google-ads/answer/9230124?hl=en">Google Ads Help: About Performance Planner</L></Sources>
       </Accordion>
       )}
       </>)}

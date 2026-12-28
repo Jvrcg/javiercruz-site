@@ -179,6 +179,14 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
   - B: "Assumes trailing 30-day CPC and CVR hold steady at the new budget."
   - C: "Projects your conversion trend and day-of-week pattern, scaled to the new budget."
   - D: "Starts from your recent CPA and adds a penalty as the budget rises."
+- **Sources lines** (approved by Javier 2026-12-28; same format as the A/B test and Noise vs Signal tools): one small grey line, `Sources:` then links named "Publisher: Title", comma separated, opening in a new tab (`Sources` and `L` helpers in `PaidMediaForecast.jsx`). Every link was opened and checked against the claim it sits under. Seven places:
+  1. "Why each channel gets its own forecast" callout: Google Meridian: Incremental Outcome, ROI, mROI & Response Curves.
+  2. Spend curve tab, under the chart: Google Meridian: Media saturation and lagging; OpenStax: Interpretation of Regression Coefficients: Elasticity and Logarithmic Transformation.
+  3. "What assumptions sit behind Conservative, Expected and Stretch?": J. Scott Armstrong (Wharton): Combining Forecasts.
+  4. Under the brand footnote (only when a channel is marked brand): Google Ads Help: About Conversion Lift; IPA: Presentation: The long and short of it.
+  5. "Why the totals don't show a blended CPA or pipeline-to-spend": Think with Google: Capture demand, don't cap it: Why every CMO needs a saturation curve.
+  6. "When should you factor in organic traffic fluctuations?": Google Search Central: Get started with Google Trends; Google Ads: Understanding demand: How search data can improve your marketing performance.
+  7. "Advanced: Model methodology", last line, one per model in A to D order: OpenStax (as above); Google Ads Help: Conversion rate: Definition; Hyndman & Athanasopoulos: Forecasting: Principles and Practice (3rd ed), 5.7 Forecasting with decomposition; Google Ads Help: About Performance Planner. Performance Planner backs Model D's recent-performance anchor only. The scaling penalty is Javier's own judgment call and stays labeled as one in the UI.
 
 ### 4.2 Sticky summary bar (read-only)
 - Appears once the top bar scrolls out of view, pinned under the site header. Hidden when no data is loaded.
