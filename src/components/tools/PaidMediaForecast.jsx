@@ -1405,6 +1405,26 @@ export default function PaidMediaForecast() {
       </Accordion>
       )}
       </>)}
+
+      {/* == common questions (always rendered, same format as the Noise vs Signal page) == */}
+      <Accordion title="How much should I spend on ads/channels?" teaser="Work backward from the conversions you need, using your own history.">
+        <p style={{ margin: 0 }}>There's no universal number, and your forecasted number will need to be adjusted as you introduce new campaigns and tactics. In short, it depends on what a conversion costs you and how many you need. Switch to &quot;Hit a target goal&quot;, enter the conversions you need, and the tool works backward from your own history to the budget it would take.</p>
+      </Accordion>
+      <Accordion title="How does this ad budget calculator work?" teaser="Four models, one budget, three scenarios.">
+        <p style={{ margin: 0 }}>It runs four forecasting models on your data for the same budget: a spend curve, a funnel, seasonality plus trend, and a trailing pace. Conservative is the lowest result, Stretch the highest, and Expected is the spend curve by default.</p>
+      </Accordion>
+      <Accordion title="What data do I need?" teaser="A daily CSV with date, spend, and conversions.">
+        <p style={{ margin: 0 }}>A CSV with one row per day: date, spend and conversions, with at least 14 days per channel. Clicks, impressions, revenue and channel are optional. Feeding the tool more history will help it provide a better forecast.</p>
+      </Accordion>
+      <Accordion title="Why does CPA go up when I raise the budget?" teaser="Diminishing returns, and where they show up in your data.">
+        <p style={{ margin: 0 }}>Diminishing returns. Each extra dollar usually buys a little less, so the cost per conversion creeps up as you scale. The spend curve shows where that happens in your own data. Think of your audience and its subgroups; each is finite (within that window), and the faster you burn through them, the more you risk degrading your sales pipeline quality.</p>
+      </Accordion>
+      <Accordion title="Can I forecast LinkedIn, Google and Meta together?" teaser="Yes, one forecast per channel, added up in All Channels.">
+        <p style={{ margin: 0 }}>Yes, but each channel gets its own forecast. All Channels adds up spend, conversions and pipeline without blending CPA across channels.</p>
+      </Accordion>
+      <Accordion title="Is my data uploaded anywhere?" teaser="No. Your file stays in your browser.">
+        <p style={{ margin: 0 }}>No. Your file stays in your browser. Also, keep in mind that whenever you refresh the page, you will have to re-upload it again and tweak your analysis again. Or you can easily download the workbook template and build the forecast on your own.</p>
+      </Accordion>
     </div>
   );
 }

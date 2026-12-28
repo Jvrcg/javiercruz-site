@@ -2,15 +2,18 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import PaidMediaForecast from '../../components/tools/PaidMediaForecast.jsx';
 
-// subheading: Javier's copy. description: DRAFT, Javier to replace.
+// subheading: Javier's copy. description (the visible intro): DRAFT, Javier to replace.
+// metaDescription: approved by Javier 2026-12-28 (SEO pass, primary keyword "ad budget calculator").
 const subheading = 'Model budget scenarios, conversions, and unit economics from your historical ad data';
 const description = 'Test a new paid media budget against four independent models and see conservative, expected, and stretch scenarios instead of a single number.';
+const metaDescription = 'Free ad budget calculator built on your own data. Plan a budget or work back from a goal, with conservative, expected and stretch forecasts per channel.';
 
 const softwareSchema = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
   name: 'Paid Media Forecasting Tool',
-  description,
+  alternateName: 'Ad Budget Calculator',
+  description: metaDescription,
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web',
   url: 'https://jjcruzgalera.com/tools/paid-media-forecasting',
@@ -28,8 +31,8 @@ const softwareSchema = {
 ---
 
 <BaseLayout
-  title="Paid Media Forecasting Tool"
-  description={description}
+  title="Ad Budget Calculator & Paid Media Forecasting Tool"
+  description={metaDescription}
 >
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
