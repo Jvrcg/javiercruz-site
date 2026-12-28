@@ -1,0 +1,56 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import PaidMediaForecast from '../../components/tools/PaidMediaForecast.jsx';
+
+// subheading: Javier's copy. description (the visible intro): DRAFT, Javier to replace.
+// metaDescription: approved by Javier 2026-12-28 (SEO pass, primary keyword "ad budget calculator").
+const subheading = 'Model budget scenarios, conversions, and unit economics from your historical ad data';
+const description = 'Test a new paid media budget against four independent models and see conservative, expected, and stretch scenarios instead of a single number.';
+const metaDescription = 'Free ad budget calculator built on your own data. Plan a budget or work back from a goal, with conservative, expected and stretch forecasts per channel.';
+
+const softwareSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Paid Media Forecasting Tool',
+  alternateName: 'Ad Budget Calculator',
+  description: metaDescription,
+  applicationCategory: 'BusinessApplication',
+  operatingSystem: 'Web',
+  url: 'https://jjcruzgalera.com/tools/paid-media-forecasting',
+  author: {
+    '@type': 'Person',
+    name: 'Javier Cruz Galera',
+    url: 'https://jjcruzgalera.com',
+  },
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
+---
+
+<BaseLayout
+  title="Ad Budget Calculator & Paid Media Forecasting Tool"
+  description={metaDescription}
+>
+  <Fragment slot="head">
+    <script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
+  </Fragment>
+  <article class="max-w-[1168px] mx-auto px-6 py-20">
+    <header class="mb-10">
+      <p class="text-blue-600 font-medium text-sm tracking-wide uppercase mb-3">Tools</p>
+      <h1 class="text-4xl font-bold text-gray-900 leading-tight mb-4">
+        Paid Media Forecasting Tool
+      </h1>
+      <h2 class="text-xl font-normal text-gray-700 leading-snug mb-4">
+        {subheading}
+      </h2>
+      <p class="text-gray-600 leading-relaxed">
+        {description}
+      </p>
+    </header>
+
+    <PaidMediaForecast client:load />
+  </article>
+</BaseLayout>
