@@ -11,6 +11,7 @@ export default defineConfig({
   site: 'https://jjcruzgalera.com',
   redirects: {
     '/writing': '/playbooks',
+    '/newsletter': '/contact',
   },
   integrations: [
     sitemap({
