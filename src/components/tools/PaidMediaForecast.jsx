@@ -565,7 +565,7 @@ export default function PaidMediaForecast() {
       {showBar && (
         // Read-only summary: no inputs here. Edit jumps back to the top bar (horizon and channel).
         <div ref={barRef} role="region" aria-label="Forecast at a glance" className="fixed inset-x-0 z-40 border-b border-gray-200 bg-white/95 shadow-sm backdrop-blur-sm" style={{ top: headerH }}>
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-6 py-2 text-sm">
+          <div className="mx-auto flex max-w-[1168px] items-center justify-between gap-3 px-6 py-2 text-sm">
             <p className="min-w-0 truncate text-gray-700" data-testid="bar-readout">
               <span className="font-medium text-gray-900">{mix ? 'All Channels' : channel}</span>
               {' · '}{horizon === 365 ? '1 year' : `${horizon} days`}
@@ -860,7 +860,7 @@ export default function PaidMediaForecast() {
         const num = 'px-3 py-2 text-right tabular-nums';
         return (
           // Wider than the page column on large screens, so all 7 columns fit without sideways scrolling.
-          <Card className="lg:relative lg:left-1/2 lg:w-[min(1120px,calc(100vw-3rem))] lg:-translate-x-1/2">
+          <Card>
             <style>{SLIM_RANGE_CSS}</style>
             <Eyebrow icon={Layers}>All Channels</Eyebrow>
             {/* toolbar: one row at 1024px and wider */}

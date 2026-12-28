@@ -264,7 +264,7 @@ export function solveBudget(f, target, { hiStart = 1000, hiMax = 1e9, tol = 0.01
     - "**Additive totals only:** The total row sums spend, conversions, and pipeline, while keeping CPA and pipeline-to-spend isolated per channel."
     - "**No blended averages:** Averaging efficiency across channels lets a low-cost channel mask an underperforming one, hiding where to shift the budget."
     - "**Brand isn't direct response:** Brand spend builds demand over a longer window and rarely gets last click credit. Evaluate it with holdout or incrementality tests rather than acquisition CPA."
-- **Width:** on large screens (1024px and up) the All Channels card is wider than the page column, up to 1120px, centered, so all 7 columns fit without sideways scrolling.
+- **Width:** the forecasting page column is 1120px of content (`max-w-[1168px]` with `px-6`), so the All Channels card and every other card share the same width and edges, and all 7 columns fit without sideways scrolling. The sticky bar's inner row uses the same width.
 - **Responsive:** the table scrolls horizontally inside its container with the frozen column, and the page itself never overflows.
 
 ## 6. Layer 4: Workbook restructure and sync (`paidMediaForecastXlsx.js`)
